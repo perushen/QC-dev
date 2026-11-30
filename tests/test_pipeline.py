@@ -76,6 +76,8 @@ def test_drafts_created_pending_review_and_idempotent(env):
     email = next(d for d in res.drafts if d.kind is DraftKind.EMAIL_FOLLOWUP)
     assert email.to == "sarah.okafor@meridianpension.test" and email.citations
     assert "viewed" not in email.body.lower()  # don't reveal view tracking to the client
+    assert "Send ESG screening" not in email.body  # internal task text stays out of client copy...
+    assert "Send ESG screening" in email.rationale  # ...but the reviewer still sees it
     assert orch.run().drafts == []  # second run creates no duplicates
     assert len(store.list()) == 3
 

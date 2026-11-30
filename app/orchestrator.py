@@ -96,6 +96,7 @@ class Orchestrator:
             reasons = [h.detail for h in email_hits]
             overdue = [i for i in ctx.items if i.status == "open"
                        and synthesis.datetime_due_passed(i.due, self.cfg.now())]
+            owed = [f"Outstanding item on our side: '{i.description}' (due {i.due})." for i in overdue]
             if self.llm:
                 subject, body = self.llm.draft_email(ctx, masker, reasons)
                 self.audit.record("redaction", run_id, account_id=a.id, stage="pre_model_call", counts=masker.stats())
@@ -105,7 +106,7 @@ class Orchestrator:
             cites = [c for c in cites if c in ctx.artifact_ids]
             d = self.store.create(run_id, Draft(
                 "", DraftKind.EMAIL_FOLLOWUP, a.id, f"email:{primary.key}", primary.type.value,
-                contact.email if contact else "", subject, body, cites, rationale=" ".join(reasons)))
+                contact.email if contact else "", subject, body, cites, rationale=" ".join(reasons + owed)))
             if d: out.append(d)
             due = (self.cfg.now() + timedelta(days=2)).date().isoformat()
             r = self.store.create(run_id, Draft(
@@ -141,8 +142,9 @@ class Orchestrator:
         topic = deal.name if deal else "our recent discussion"
         extra = ""
         if overdue:
-            extra = f" I also owe you {overdue[0].description[0].lower() + overdue[0].description[1:]} and will get that to you shortly."
-        body = (f"Hi {first},\n\nI wanted to follow up on {topic}. Have you had a chance to review the materials "
+            # Internal task text is never pasted into client-facing copy; the reviewer sees it in `rationale`.
+            extra = " I'm also conscious that we still owe you a follow-up item from our side, and I'll get that to you shortly."
+        body = (f"Hi {first},\n\nI wanted to follow up on {"the " + topic if deal else topic}. Have you had a chance to review the materials "
                 f"we shared, and is there anything I can clarify or any questions I can take back to the team?{extra}\n\n"
                 f"Happy to jump on a short call at your convenience.\n\nBest regards")
         return f"Following up: {topic}", body
