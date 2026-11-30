@@ -1,15 +1,17 @@
 """Scheduled pre-meeting runs.
 
 Finds accounts whose next CRM meeting falls inside the lead window (`Config.BRIEF_LEAD_HOURS`)
-and runs the normal orchestrator pipeline for them. Each (account, meeting time) pair is briefed
-once; a rescheduled meeting counts as a new one. Run it one-shot from cron, or with `--watch`.
+and runs the normal orchestrator pipeline for them. Each meeting gets up to two runs: an "advance"
+run when it enters the lead window, and a "day_of" refresh on the meeting's calendar day (in
+`Config.TIMEZONE`) so the brief reflects anything that arrived since. A rescheduled meeting counts
+as a new one. Run it one-shot from cron, or with `--watch`.
 """
 from __future__ import annotations
 
 import sqlite3
 import time
 from dataclasses import dataclass
-from datetime import timedelta, timezone
+from datetime import timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Callable
 
@@ -25,32 +27,43 @@ class DueMeeting:
     account_name: str
     meeting_at: str  # as recorded in the CRM
     hours_until: float
+    stage: str = "advance"  # "advance" | "day_of"
+
+
+ADVANCE, DAY_OF = "advance", "day_of"
+
+
+def local_tz(cfg: Config) -> tzinfo:
+    if cfg.TIMEZONE.upper() == "UTC":
+        return timezone.utc  # no tz database needed (matters on Windows)
+    from zoneinfo import ZoneInfo
+    return ZoneInfo(cfg.TIMEZONE)
 
 
 class ScheduleState:
-    """Remembers which meetings already have a brief, so polling never repeats work."""
+    """Remembers which (meeting, stage) runs are done, so polling never repeats work."""
 
     def __init__(self, cfg: Config) -> None:
         Path(cfg.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(cfg.db_path, check_same_thread=False)
         self._db.execute(
-            "CREATE TABLE IF NOT EXISTS scheduled_briefs (account_id TEXT, meeting_at TEXT, run_id TEXT, "
-            "ran_at TEXT, PRIMARY KEY (account_id, meeting_at))")
+            "CREATE TABLE IF NOT EXISTS scheduled_runs (account_id TEXT, meeting_at TEXT, stage TEXT, "
+            "run_id TEXT, ran_at TEXT, PRIMARY KEY (account_id, meeting_at, stage))")
         self._db.commit()
 
-    def done(self, account_id: str, meeting_at: str) -> bool:
-        return self._db.execute("SELECT 1 FROM scheduled_briefs WHERE account_id=? AND meeting_at=?",
-                                (account_id, meeting_at)).fetchone() is not None
+    def done(self, account_id: str, meeting_at: str, stage: str) -> bool:
+        return self._db.execute("SELECT 1 FROM scheduled_runs WHERE account_id=? AND meeting_at=? AND stage=?",
+                                (account_id, meeting_at, stage)).fetchone() is not None
 
-    def mark(self, account_id: str, meeting_at: str, run_id: str, ran_at: str) -> None:
-        self._db.execute("INSERT OR REPLACE INTO scheduled_briefs VALUES (?,?,?,?)",
-                         (account_id, meeting_at, run_id, ran_at))
+    def mark(self, account_id: str, meeting_at: str, stage: str, run_id: str, ran_at: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO scheduled_runs VALUES (?,?,?,?,?)",
+                         (account_id, meeting_at, stage, run_id, ran_at))
         self._db.commit()
 
 
 def due_meetings(crm, cfg: Config, state: ScheduleState | None = None, force: bool = False) -> list[DueMeeting]:
-    """Upcoming meetings within the lead window that have not been briefed yet (soonest first)."""
-    now = cfg.now()
+    """Upcoming meetings within the lead window whose current stage has not run yet (soonest first)."""
+    now, tz = cfg.now(), local_tz(cfg)
     horizon = now + timedelta(hours=cfg.BRIEF_LEAD_HOURS)
     out = []
     for a in crm.list_accounts():
@@ -61,9 +74,11 @@ def due_meetings(crm, cfg: Config, state: ScheduleState | None = None, force: bo
             at = at.replace(tzinfo=timezone.utc)
         if not (now <= at <= horizon):
             continue  # already happened, or too far out
-        if state and not force and state.done(a.id, a.next_meeting):
+        same_day = at.astimezone(tz).date() == now.astimezone(tz).date()
+        stage = DAY_OF if same_day and cfg.DAY_OF_REFRESH else ADVANCE
+        if state and not force and state.done(a.id, a.next_meeting, stage):
             continue
-        out.append(DueMeeting(a.id, a.name, a.next_meeting, round((at - now).total_seconds() / 3600, 1)))
+        out.append(DueMeeting(a.id, a.name, a.next_meeting, round((at - now).total_seconds() / 3600, 1), stage))
     return sorted(out, key=lambda d: d.hours_until)
 
 
@@ -71,16 +86,16 @@ def run_due(orch: Orchestrator, cfg: Config, state: ScheduleState, audit: AuditL
             force: bool = False, dry_run: bool = False) -> tuple[list[DueMeeting], RunResult | None]:
     due = due_meetings(orch.crm, cfg, state, force)
     audit.record("schedule_checked", None, lead_hours=cfg.BRIEF_LEAD_HOURS, dry_run=dry_run, force=force,
-                 due=[{"account_id": d.account_id, "meeting_at": d.meeting_at} for d in due])
+                 due=[{"account_id": d.account_id, "meeting_at": d.meeting_at, "stage": d.stage} for d in due])
     if not due or dry_run:
         return due, None
     res = orch.run([d.account_id for d in due])
     briefed = {b.account_id for b in res.briefs}
     for d in due:
         if d.account_id in briefed:  # only mark what actually produced a brief, so failures retry
-            state.mark(d.account_id, d.meeting_at, res.run_id, cfg.now().isoformat())
+            state.mark(d.account_id, d.meeting_at, d.stage, res.run_id, cfg.now().isoformat())
             audit.record("scheduled_brief", res.run_id, account_id=d.account_id, meeting_at=d.meeting_at,
-                         hours_until=d.hours_until)
+                         stage=d.stage, hours_until=d.hours_until)
     return due, res
 
 

@@ -7,7 +7,7 @@ in a local review queue. Python 3.11+, stdlib only (pytest for tests; `anthropic
 ```bash
 pip install -r requirements.txt   # just pytest
 make demo                         # reset ./data and run the whole pipeline on mock fixtures
-make test                         # 22 tests
+make test                         # 26 tests
 make serve                        # review UI on http://127.0.0.1:8765
 ```
 CLI (`python -m app.cli ...`): `run [acct...]`, `schedule`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
@@ -35,7 +35,11 @@ Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly
 ## Scheduled runs before meetings
 `python -m app.cli schedule` (or `make schedule`) briefs every account whose next CRM meeting is within
 `Config.BRIEF_LEAD_HOURS` (default 72) and runs the same pipeline for it, so stalled-item drafts are queued too.
-Each (account, meeting time) is briefed once; a rescheduled meeting is briefed again. Past meetings are ignored.
+Each meeting gets up to two runs: an **advance** run when it enters the window, and a **day-of** refresh on the
+meeting's calendar day so the brief picks up anything that arrived since (the brief file is overwritten; drafts are
+never duplicated). Further polls do nothing. A rescheduled meeting starts again; past meetings are ignored.
+"The day" is judged in `Config.TIMEZONE` (default `UTC`; set e.g. `Africa/Johannesburg` — on Windows this needs
+`pip install tzdata`). Set `Config.DAY_OF_REFRESH = False` for a single run per meeting.
 
 ```bash
 python -m app.cli schedule --dry-run        # list what is due, run nothing
@@ -58,7 +62,7 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 | `app/orchestrator.py` | Fixed workflow `gather_context → synthesize_brief → evaluate_triggers → generate_drafts` |
 | `app/synthesis.py`, `app/llm.py` | Deterministic brief builder; optional Claude path (forced tool-use). Both go through citation enforcement |
 | `app/triggers.py` | Pure trigger rules |
-| `app/scheduler.py` | Pre-meeting scheduling: due-meeting detection, once-per-meeting state, `--watch` loop |
+| `app/scheduler.py` | Pre-meeting scheduling: due-meeting detection, advance + day-of stages, `--watch` loop |
 | `app/drafts.py` | SQLite queue, `PENDING_REVIEW → APPROVED/REJECTED` state machine, `ApprovalGate` |
 | `app/audit.py`, `app/redaction.py` | Append-only hash-chained JSONL log; PII/identifier masking |
 | `app/review_ui.py` | Stdlib review page + JSON API (localhost only) |
@@ -77,4 +81,4 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 4. Run the suite against the real connectors' output (tests (a)–(d) are connector-agnostic apart from fixture-specific IDs).
 
 ## Known limits / next steps
-Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); scheduled briefs are generated once per meeting and not refreshed closer to it (use `--force`); Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.
+Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); the day-of refresh needs the scheduler to run at least once that day before the meeting starts; Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.

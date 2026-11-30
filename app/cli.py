@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             def report(due, res) -> None:
                 print(f"[{cfg.now():%Y-%m-%d %H:%M}] {len(due)} meeting(s) within {cfg.BRIEF_LEAD_HOURS}h needing a brief")
                 for d in due:
-                    print(f"- {d.account_id} {d.account_name}: meeting {d.meeting_at} (in {d.hours_until}h)"
+                    print(f"- {d.account_id} {d.account_name}: meeting {d.meeting_at} (in {d.hours_until}h, {d.stage} run)"
                           + (f" -> {cfg.briefs_dir / (d.account_id + '.md')}" if res else " [dry run]" if a.dry_run else ""))
                 if res:
                     print(f"  run_id={res.run_id}  briefs={len(res.briefs)}  new_drafts={len(res.drafts)} (PENDING_REVIEW)")

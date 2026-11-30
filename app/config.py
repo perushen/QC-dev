@@ -32,6 +32,8 @@ class Config:
 
     # --- Scheduled pre-meeting runs ---
     BRIEF_LEAD_HOURS: int = 72  # brief an account once its meeting is this close
+    DAY_OF_REFRESH: bool = True  # run again on the meeting's calendar day
+    TIMEZONE: str = "UTC"  # IANA zone that defines "the day" for DAY_OF_REFRESH
     SCHEDULER_POLL_SECONDS: int = 900  # `schedule --watch` polling interval
 
     # --- Time. Pinned so demo/tests are deterministic; None => real clock. ---
