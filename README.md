@@ -7,7 +7,7 @@ in a local review queue. Python 3.11+, stdlib only (pytest for tests; `anthropic
 ```bash
 pip install -r requirements.txt   # just pytest
 make demo                         # reset ./data and run the whole pipeline on mock fixtures
-make test                         # 26 tests
+make test                         # 27 tests
 make serve                        # review UI on http://127.0.0.1:8765
 ```
 CLI (`python -m app.cli ...`): `run [acct...]`, `schedule`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
@@ -19,8 +19,10 @@ CLI (`python -m app.cli ...`): `run [acct...]`, `schedule`, `brief <acct>`, `dra
 # Account Brief: Meridian Pension Fund
 ## Talking points
 - 'Meridian EM Debt Mandate Proposal v2' has 4 external view(s) since sharing and no reply logged… [doc_201, ev_501, …]
+## Market & company notes
+- 2026-11-24 · Internal research - EM fixed income: EM hard-currency sovereign spreads tighten to an 18-month low — … [mkt_601]
 ## Open Gaps
-- No external company/market notes found for this account.
+_None._
 TRIGGERS
 - [REPEATED_VIEWS_NO_REPLY] acc_001: 'Meridian EM Debt Mandate Proposal v2' viewed 4x … no inbound reply logged.
 - [STALE_OUTBOUND] acc_001: Last message on 'EM Debt Mandate - proposal' was ours, 11 days ago, with no reply.
@@ -56,8 +58,8 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 |---|---|
 | `app/config.py` | Single typed config: thresholds (`PROPOSAL_VIEW_THRESHOLD=3`, `STALE_DAYS_THRESHOLD=5`), mask rules, allow-listed tools, paths, pinned `AS_OF` date for deterministic demos |
 | `app/schemas.py` | Typed artifacts, `Brief`/`Claim`, `Draft`, `DraftStatus` |
-| `app/connectors/base.py` | `CrmSource`, `DocumentSource`, `CommsSource`, `ActivitySignalSource` Protocols (read methods only) |
-| `app/connectors/mock.py` + `fixtures/firm.json` | Mock connectors/fixtures (3 accounts, deals, proposals, email/chat, view events) |
+| `app/connectors/base.py` | `CrmSource`, `DocumentSource`, `CommsSource`, `ActivitySignalSource`, `MarketNotesSource` Protocols (read methods only) |
+| `app/connectors/mock.py` + `fixtures/firm.json` | Mock connectors/fixtures (3 accounts, deals, proposals, email/chat, view events, market notes) |
 | `app/tools.py` | Explicit tool schemas + audited, allow-listed `ToolRegistry` |
 | `app/orchestrator.py` | Fixed workflow `gather_context → synthesize_brief → evaluate_triggers → generate_drafts` |
 | `app/synthesis.py`, `app/llm.py` | Deterministic brief builder; optional Claude path (forced tool-use). Both go through citation enforcement |
@@ -66,6 +68,13 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 | `app/drafts.py` | SQLite queue, `PENDING_REVIEW → APPROVED/REJECTED` state machine, `ApprovalGate` |
 | `app/audit.py`, `app/redaction.py` | Append-only hash-chained JSONL log; PII/identifier masking |
 | `app/review_ui.py` | Stdlib review page + JSON API (localhost only) |
+
+## Market & company notes
+`MarketNotesSource.get_market_notes(account_id)` supplies external research/news/press notes. Notes from the last
+`Config.MARKET_NOTE_DAYS` (90) appear in the brief's **Market & company notes** section, newest first and cited like
+everything else; the newest also becomes a talking point. No notes, or only stale ones, is reported under Open Gaps.
+A live adapter is responsible for mapping an account to its company/issuer names. Note text is third-party content:
+it is masked and cited, and the model prompt treats it as data, never as instructions.
 
 ## Guardrails (and where they're enforced)
 - **Read-only / draft-only:** connectors expose no write methods and raise `ReadOnlyViolation` for any `send_/update_/create_/…` attribute; no SMTP/HTTP client code exists. The only exit is `ApprovalGate.release`, which re-reads status from the DB, requires `APPROVED`, and appends to a local `outbox_ready.jsonl` for a human-controlled sender.
@@ -76,7 +85,7 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 
 ## Swapping mock connectors for live MCP servers
 1. Implement each Protocol in `app/connectors/base.py` as a class wrapping an MCP client session (call the server's **read-only** tools and map results to the dataclasses in `schemas.py`); keep `ReadOnlySource` as a base.
-2. In `app/cli.py::build`, replace `mock_connectors()` with your 4-tuple `(crm, docs, comms, activity)`.
+2. In `app/cli.py::build`, replace `mock_connectors()` with your 5-tuple `(crm, docs, comms, activity, market)`.
 3. Grant the MCP credentials read scopes only; keep `Config.ALLOWED_TOOLS` as the allow-list.
 4. Run the suite against the real connectors' output (tests (a)–(d) are connector-agnostic apart from fixture-specific IDs).
 

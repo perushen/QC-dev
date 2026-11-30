@@ -33,7 +33,7 @@ class RunResult:
 class Orchestrator:
     def __init__(self, cfg: Config, connectors, store: DraftStore, audit: AuditLog, llm=None) -> None:
         self.cfg, self.store, self.audit, self.llm = cfg, store, audit, llm
-        self.crm, self.docs, self.comms, self.activity = connectors
+        self.crm, self.docs, self.comms, self.activity, self.market = connectors
 
     # ---- step 1 ----
     def gather_context(self, run_id: str, account_id: str, tools: ToolRegistry) -> Context | None:
@@ -48,6 +48,7 @@ class Orchestrator:
             documents=tools.call("search_documents", account_id=account_id),
             threads=tools.call("get_threads", account_id=account_id),
             events=tools.call("get_view_events", account_id=account_id),
+            market_notes=tools.call("get_market_notes", account_id=account_id),
         )
         ctx.artifact_ids = set(tools.retrieved)
         return ctx
@@ -168,4 +169,4 @@ class Orchestrator:
         return res
 
     def connectors_tuple(self):
-        return self.crm, self.docs, self.comms, self.activity
+        return self.crm, self.docs, self.comms, self.activity, self.market

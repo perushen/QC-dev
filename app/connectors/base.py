@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from ..schemas import Account, ActionItem, Deal, Document, Thread, ViewEvent
+from ..schemas import Account, ActionItem, Deal, Document, MarketNote, Thread, ViewEvent
 
 _WRITE_VERBS = ("send", "update", "create", "delete", "write", "post", "put", "patch", "set", "mutate", "reply")
 
@@ -46,3 +46,10 @@ class CommsSource(Protocol):
 @runtime_checkable
 class ActivitySignalSource(Protocol):
     def get_view_events(self, account_id: str, document_id: str | None = None) -> list[ViewEvent]: ...
+
+
+@runtime_checkable
+class MarketNotesSource(Protocol):
+    """External company/market notes. A live adapter maps the account to its company/issuer names."""
+
+    def get_market_notes(self, account_id: str, since: str | None = None) -> list[MarketNote]: ...

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..schemas import Account, ActionItem, Contact, Deal, Document, Message, Thread, ViewEvent
+from ..schemas import Account, ActionItem, Contact, Deal, Document, MarketNote, Message, Thread, ViewEvent
 from .base import ReadOnlySource
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "firm.json"
@@ -69,5 +69,13 @@ class MockActivity(ReadOnlySource):
                 and (document_id is None or e.document_id == document_id)]
 
 
+class MockMarketNotes(ReadOnlySource):
+    def __init__(self, path: Path | None = None) -> None:
+        self._notes = [MarketNote(**n) for n in _load(path).get("market_notes", [])]
+
+    def get_market_notes(self, account_id, since=None):
+        return [n for n in self._notes if n.account_id == account_id and (not since or n.published >= since)]
+
+
 def mock_connectors(path: Path | None = None):
-    return MockCrm(path), MockDocuments(path), MockComms(path), MockActivity(path)
+    return MockCrm(path), MockDocuments(path), MockComms(path), MockActivity(path), MockMarketNotes(path)

@@ -5,6 +5,8 @@ run, is rejected. Missing information is listed under Open Gaps, never inferred.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from .config import Config
 from .redaction import Masker
 from .schemas import Brief, Claim, parse_dt
@@ -64,6 +66,13 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
                 f"{t.channel} '{t.subject}' — last {last.direction} message {last.sent[:10]}: {m(_snip(last.body))}",
                 [t.id, last.id]))
 
+    # --- market & company notes (external sources; recent only) ---
+    note_cutoff = (now - timedelta(days=cfg.MARKET_NOTE_DAYS)).date().isoformat()
+    notes = sorted(ctx.market_notes, key=lambda n: n.published, reverse=True)
+    recent_notes = [n for n in notes if n.published[:10] >= note_cutoff]
+    for n in recent_notes:
+        b.market_context.append(Claim(f"{n.published[:10]} · {m(n.source)}: {m(n.title)} — {m(_snip(n.excerpt, 220))}", [n.id]))
+
     # --- open questions: unanswered inbound + open action items ---
     for t in ctx.threads:
         last = max(t.messages, key=lambda x: x.sent)
@@ -94,6 +103,10 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
         if it.status == "open" and datetime_due_passed(it.due, now):
             b.talking_points.append(Claim(f"Acknowledge and resolve overdue item: {it.description}.", [it.id]))
 
+    if recent_notes:
+        n = recent_notes[0]
+        b.talking_points.append(Claim(f"Recent development worth raising: {m(n.title)} ({m(n.source)}, {n.published[:10]}).", [n.id]))
+
     # --- open gaps (explicit, uncited) ---
     if not a.next_meeting:
         b.open_gaps.append("No upcoming meeting recorded in CRM.")
@@ -104,8 +117,11 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
     for d in ctx.deals:
         if not d.last_decision:
             b.open_gaps.append(f"No past decision recorded for deal '{d.name}' ({d.id}).")
-    if not any(d.kind == "market_note" for d in ctx.documents):
+    if not notes:
         b.open_gaps.append("No external company/market notes found for this account.")
+    elif not recent_notes:
+        b.open_gaps.append(f"No company/market notes in the last {cfg.MARKET_NOTE_DAYS} days "
+                           f"(most recent is dated {notes[0].published[:10]}).")
     if not any(x.direction == "inbound" for t in ctx.threads for x in t.messages):
         b.open_gaps.append("No inbound client communication found in connected sources.")
     if not ctx.documents:

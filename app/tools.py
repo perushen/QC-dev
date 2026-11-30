@@ -29,6 +29,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {"name": "get_view_events", "description": "Read document-view events for an account's shared documents.",
      "input_schema": {"type": "object", "properties": {"account_id": {"type": "string"}, "document_id": {"type": "string"}},
                       "required": ["account_id"]}},
+    {"name": "get_market_notes", "description": "Read external company/market notes (research, news) for an account.",
+     "input_schema": {"type": "object", "properties": {"account_id": {"type": "string"}, "since": {"type": "string"}},
+                      "required": ["account_id"]}},
 ]
 
 
@@ -45,7 +48,7 @@ def artifact_ids(obj: Any) -> list[str]:
 
 
 class ToolRegistry:
-    def __init__(self, cfg: Config, audit: AuditLog, run_id: str, crm, docs, comms, activity) -> None:
+    def __init__(self, cfg: Config, audit: AuditLog, run_id: str, crm, docs, comms, activity, market) -> None:
         self.cfg, self.audit, self.run_id = cfg, audit, run_id
         self._handlers: dict[str, Callable[..., Any]] = {
             "get_account": crm.get_account,
@@ -54,6 +57,7 @@ class ToolRegistry:
             "search_documents": docs.search_documents,
             "get_threads": comms.get_threads,
             "get_view_events": activity.get_view_events,
+            "get_market_notes": market.get_market_notes,
         }
         # Least privilege: only allow-listed tools are ever registered.
         self._handlers = {k: v for k, v in self._handlers.items() if k in cfg.ALLOWED_TOOLS}

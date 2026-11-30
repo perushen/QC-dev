@@ -29,6 +29,7 @@ class Config:
     STALE_DAYS_THRESHOLD: int = 5  # days since our last outbound w/o reply => stalled
     OVERDUE_DAYS_THRESHOLD: int = 0  # action item overdue if due < as_of - N days
     RECENT_THREAD_DAYS: int = 45  # window for "recent threads" in briefs
+    MARKET_NOTE_DAYS: int = 90  # older company/market notes are left out and flagged as a gap
 
     # --- Scheduled pre-meeting runs ---
     BRIEF_LEAD_HOURS: int = 72  # brief an account once its meeting is this close
@@ -61,6 +62,7 @@ class Config:
         "search_documents",
         "get_threads",
         "get_view_events",
+        "get_market_notes",
     )
 
     @property

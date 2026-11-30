@@ -70,6 +70,17 @@ class Document:
 
 
 @dataclass(frozen=True)
+class MarketNote:
+    """External company/market note (research, news, press). Untrusted third-party text."""
+    id: str
+    account_id: str
+    source: str
+    title: str
+    published: str  # ISO date
+    excerpt: str
+
+
+@dataclass(frozen=True)
 class Message:
     id: str
     thread_id: str
@@ -119,10 +130,11 @@ class Brief:
     recent_threads: list[Claim] = field(default_factory=list)
     open_questions: list[Claim] = field(default_factory=list)
     talking_points: list[Claim] = field(default_factory=list)
+    market_context: list[Claim] = field(default_factory=list)
     open_gaps: list[str] = field(default_factory=list)  # uncited by design: missing data
     sources: list[str] = field(default_factory=list)  # all retrieved artifact IDs
 
-    SECTIONS = ("summary", "past_decisions", "recent_threads", "open_questions", "talking_points")
+    SECTIONS = ("summary", "past_decisions", "recent_threads", "market_context", "open_questions", "talking_points")
 
     def all_claims(self) -> list[Claim]:
         return [c for s in self.SECTIONS for c in getattr(self, s)]
@@ -149,6 +161,7 @@ class Brief:
             + sec("Summary", self.summary)
             + sec("Past proposals & decisions", self.past_decisions)
             + sec("Recent threads", self.recent_threads)
+            + sec("Market & company notes", self.market_context)
             + sec("Open questions", self.open_questions)
             + sec("Talking points", self.talking_points)
             + f"## Open Gaps\n{gaps}\n"

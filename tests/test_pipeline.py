@@ -25,7 +25,7 @@ def test_brief_is_multi_source_and_fully_cited(env):
     assert set(i for c in b.all_claims() for i in c.citations) <= set(b.sources)
     cited = {i for c in b.all_claims() for i in c.citations}
     # crm account + deal, document, comms thread/message, activity event all represented
-    assert {"acc_001", "deal_101", "doc_201", "thr_301", "ev_501"} <= cited
+    assert {"acc_001", "deal_101", "doc_201", "thr_301", "ev_501", "mkt_601"} <= cited
 
 
 def test_missing_data_goes_to_open_gaps_not_inferred(env):
@@ -46,6 +46,19 @@ def test_pii_masked_in_briefs(env):
     _, orch, *_ = env
     text = orch.run(["acc_001"]).briefs[0].to_markdown()
     assert "meridianpension.test" not in text and "555 0142" not in text
+
+
+def test_market_notes_are_cited_recent_only_and_gaps_flagged(env):
+    cfg, orch, *_ = env
+    by_acct = {b.account_id: b for b in orch.run().briefs}
+    meridian = by_acct["acc_001"]
+    assert [c.citations for c in meridian.market_context] == [["mkt_601"], ["mkt_602"]]  # newest first
+    assert any(c.citations == ["mkt_601"] and "worth raising" in c.text for c in meridian.talking_points)
+    assert not any("market notes" in g for g in meridian.open_gaps)
+    assert "## Market & company notes" in meridian.to_markdown()
+    assert by_acct["acc_003"].market_context == []  # only note is older than MARKET_NOTE_DAYS
+    assert any("most recent is dated 2026-06-15" in g for g in by_acct["acc_003"].open_gaps)
+    assert "No external company/market notes found for this account." in by_acct["acc_002"].open_gaps
 
 
 # (b) stalled-item trigger detection and draft creation ----------------------------------------
@@ -91,7 +104,7 @@ def test_audit_log_complete(env):
     assert audit.verify_chain()
     assert all(e["actor"] == cfg.ACTOR for e in ev)
     # every tool call has a matching retrieval record; every cited ID was logged as retrieved
-    assert len(by("tool_call")) == len(by("artifacts_retrieved")) == 6 * 3
+    assert len(by("tool_call")) == len(by("artifacts_retrieved")) == 7 * 3
     retrieved = {i for e in by("artifacts_retrieved") for i in e["artifact_ids"]}
     for b in res.briefs:
         assert set(b.sources) <= retrieved

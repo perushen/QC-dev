@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from .config import Config
-from .schemas import (Account, ActionItem, Deal, Document, Thread, TriggerHit, TriggerType, ViewEvent, parse_dt)
+from .schemas import (Account, ActionItem, Deal, Document, MarketNote, Thread, TriggerHit, TriggerType,
+                      ViewEvent, parse_dt)
 
 EXTERNAL_DOC_KINDS = {"proposal", "deck", "fee_schedule"}
 
@@ -18,6 +19,7 @@ class Context:
     documents: list[Document] = field(default_factory=list)
     threads: list[Thread] = field(default_factory=list)
     events: list[ViewEvent] = field(default_factory=list)
+    market_notes: list[MarketNote] = field(default_factory=list)
     artifact_ids: set[str] = field(default_factory=set)
 
 
