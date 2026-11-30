@@ -118,7 +118,7 @@ def test_the_day_follows_the_configured_timezone(cfg):
     # 23:30 UTC on 2 Dec is 01:30 on 3 Dec in Johannesburg (UTC+2)
     late = [replace(a, next_meeting="2026-12-02T23:30:00Z") for a in MockCrm().list_accounts() if a.id == "acc_001"]
     crm = SimpleNamespace(list_accounts=lambda: late)
-    jhb = dict(TIMEZONE="Africa/Johannesburg")
-    assert stages(due_meetings(crm, at(cfg, "2026-12-02T12:00:00Z", **jhb))) == [("acc_001", "advance")]
-    assert stages(due_meetings(crm, at(cfg, "2026-12-02T22:30:00Z", **jhb))) == [("acc_001", "day_of")]
-    assert stages(due_meetings(crm, at(cfg, "2026-12-02T12:00:00Z"))) == [("acc_001", "day_of")]  # UTC default
+    assert cfg.TIMEZONE == "Africa/Johannesburg"  # the configured default
+    assert stages(due_meetings(crm, at(cfg, "2026-12-02T12:00:00Z"))) == [("acc_001", "advance")]
+    assert stages(due_meetings(crm, at(cfg, "2026-12-02T22:30:00Z"))) == [("acc_001", "day_of")]
+    assert stages(due_meetings(crm, at(cfg, "2026-12-02T12:00:00Z", TIMEZONE="UTC"))) == [("acc_001", "day_of")]

@@ -38,8 +38,8 @@ Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly
 Each meeting gets up to two runs: an **advance** run when it enters the window, and a **day-of** refresh on the
 meeting's calendar day so the brief picks up anything that arrived since (the brief file is overwritten; drafts are
 never duplicated). Further polls do nothing. A rescheduled meeting starts again; past meetings are ignored.
-"The day" is judged in `Config.TIMEZONE` (default `UTC`; set e.g. `Africa/Johannesburg` — on Windows this needs
-`pip install tzdata`). Set `Config.DAY_OF_REFRESH = False` for a single run per meeting.
+"The day" is judged in `Config.TIMEZONE` (`Africa/Johannesburg`; on Windows the `tzdata` package in
+`requirements.txt` supplies the zone data). Set `Config.DAY_OF_REFRESH = False` for a single run per meeting.
 
 ```bash
 python -m app.cli schedule --dry-run        # list what is due, run nothing

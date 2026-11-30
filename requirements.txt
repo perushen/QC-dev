@@ -1,4 +1,6 @@
-# Core app + mock pipeline use only the Python 3.11+ standard library.
+# Core app + mock pipeline use only the Python 3.11+ standard library
+# (plus time-zone data on Windows, which does not ship it).
 pytest>=8
+tzdata; platform_system == "Windows"
 # Optional: only needed for --llm (Claude-backed synthesis) or live MCP.
 # anthropic>=0.40
