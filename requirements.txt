@@ -1,0 +1,4 @@
+# Core app + mock pipeline use only the Python 3.11+ standard library.
+pytest>=8
+# Optional: only needed for --llm (Claude-backed synthesis) or live MCP.
+# anthropic>=0.40

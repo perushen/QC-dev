@@ -1,0 +1,84 @@
+{
+  "accounts": [
+    {
+      "id": "acc_001", "name": "Meridian Pension Fund", "type": "client",
+      "summary": "Public-sector pension (~$12bn AuM) and existing client in our Global Equity strategy; evaluating an EM debt allocation.",
+      "owner": "demo.user@examplefirm.test",
+      "contacts": [
+        {"id": "ct_001", "name": "Sarah Okafor", "role": "Chief Investment Officer", "email": "sarah.okafor@meridianpension.test", "phone": "+27 21 555 0142", "is_decision_maker": true},
+        {"id": "ct_002", "name": "David Lindqvist", "role": "Head of Fixed Income", "email": "d.lindqvist@meridianpension.test", "phone": "", "is_decision_maker": false}
+      ],
+      "notes": ["Settlement account on file: GB29NWBK60161331926819", "Board sensitive to ESG screening and fee tiers."],
+      "next_meeting": "2026-12-02T14:00:00Z",
+      "meeting_agenda": "Review EM debt mandate proposal; ESG screening; fee tier."
+    },
+    {
+      "id": "acc_002", "name": "Baobab Family Office", "type": "prospect",
+      "summary": "Single-family office exploring a global equity SMA.",
+      "owner": "demo.user@examplefirm.test",
+      "contacts": [
+        {"id": "ct_003", "name": "Thabo Mokoena", "role": "Principal", "email": "thabo@baobabfo.test", "phone": "+27 82 555 0199", "is_decision_maker": false}
+      ],
+      "notes": [],
+      "next_meeting": null,
+      "meeting_agenda": null
+    },
+    {
+      "id": "acc_003", "name": "Northwind Endowment", "type": "client",
+      "summary": "University endowment; multi-asset client since 2021, mandate renewal under negotiation.",
+      "owner": "demo.user@examplefirm.test",
+      "contacts": [
+        {"id": "ct_004", "name": "Priya Raman", "role": "Director of Investments", "email": "priya.raman@northwindendow.test", "phone": "+1 212 555 0100", "is_decision_maker": true}
+      ],
+      "notes": ["Beneficial owner tax ID on file: 123-45-6789"],
+      "next_meeting": "2026-12-04T16:00:00Z",
+      "meeting_agenda": "Renewal terms and fee schedule sign-off."
+    }
+  ],
+  "deals": [
+    {"id": "deal_101", "account_id": "acc_001", "name": "EM Debt Mandate", "stage": "Proposal Sent", "amount_usd": 150000000, "last_decision": "IC asked us to address ESG screening methodology before proceeding.", "decision_date": "2026-11-12"},
+    {"id": "deal_102", "account_id": "acc_002", "name": "Global Equity SMA", "stage": "Discovery", "amount_usd": 40000000, "last_decision": null, "decision_date": null},
+    {"id": "deal_103", "account_id": "acc_003", "name": "Multi-Asset Renewal", "stage": "Negotiation", "amount_usd": 80000000, "last_decision": "Board approved raising the equity cap to 60% in the 2026-09 meeting.", "decision_date": "2026-09-15"}
+  ],
+  "action_items": [
+    {"id": "ai_401", "account_id": "acc_001", "deal_id": "deal_101", "description": "Send ESG screening methodology note to Meridian", "owner": "demo.user@examplefirm.test", "due": "2026-11-25", "status": "open"},
+    {"id": "ai_402", "account_id": "acc_003", "deal_id": "deal_103", "description": "Circulate revised fee schedule to Northwind", "owner": "demo.user@examplefirm.test", "due": "2026-12-03", "status": "open"},
+    {"id": "ai_403", "account_id": "acc_002", "deal_id": "deal_102", "description": "Share sample SMA reporting pack", "owner": "demo.user@examplefirm.test", "due": "2026-11-20", "status": "done"}
+  ],
+  "documents": [
+    {"id": "doc_201", "account_id": "acc_001", "deal_id": "deal_101", "kind": "proposal", "title": "Meridian EM Debt Mandate Proposal v2", "modified": "2026-11-18", "shared_at": "2026-11-18T10:00:00Z", "excerpt": "Proposed $150M EM hard-currency sovereign mandate; 38bps base fee, tiered above $100M; ESG exclusion list appended."},
+    {"id": "doc_202", "account_id": "acc_001", "deal_id": null, "kind": "memo", "title": "Meridian relationship memo 2026-Q3", "modified": "2026-09-30", "shared_at": null, "excerpt": "Equity mandate performing in line; CIO values transparent ESG reporting."},
+    {"id": "doc_203", "account_id": "acc_002", "deal_id": "deal_102", "kind": "deck", "title": "Global Equity SMA Overview Deck", "modified": "2026-11-26", "shared_at": "2026-11-26T09:30:00Z", "excerpt": "Overview of SMA structure, tax-lot management and reporting options."},
+    {"id": "doc_204", "account_id": "acc_003", "deal_id": "deal_103", "kind": "fee_schedule", "title": "Northwind Renewal Fee Schedule Draft", "modified": "2026-11-20", "shared_at": "2026-11-20T11:00:00Z", "excerpt": "Proposed blended fee of 41bps with breakpoints at $50M and $100M."},
+    {"id": "doc_205", "account_id": "acc_003", "deal_id": "deal_103", "kind": "memo", "title": "Northwind investment committee memo", "modified": "2026-09-16", "shared_at": null, "excerpt": "Board raised equity cap to 60%; requested annual stress-test reporting."}
+  ],
+  "threads": [
+    {"id": "thr_301", "account_id": "acc_001", "channel": "email", "subject": "EM Debt Mandate - proposal", "messages": [
+      {"id": "msg_3011", "thread_id": "thr_301", "sender": "sarah.okafor@meridianpension.test", "direction": "inbound", "sent": "2026-11-12T08:15:00Z", "body": "Our IC would like to understand how ESG screening works before we go further. Call me on +27 21 555 0142 if easier."},
+      {"id": "msg_3012", "thread_id": "thr_301", "sender": "demo.user@examplefirm.test", "direction": "outbound", "sent": "2026-11-18T10:00:00Z", "body": "Hi Sarah, attached is proposal v2 (EM Debt Mandate). The ESG exclusion list is in the appendix; I will follow up with the full screening methodology note."}
+    ]},
+    {"id": "thr_302", "account_id": "acc_001", "channel": "chat", "subject": "#meridian-internal", "messages": [
+      {"id": "msg_3021", "thread_id": "thr_302", "sender": "pm.lead@examplefirm.test", "direction": "internal", "sent": "2026-11-27T15:00:00Z", "body": "PM team can present EM sovereign ESG scoring at the Dec 2 meeting if needed."}
+    ]},
+    {"id": "thr_303", "account_id": "acc_002", "channel": "email", "subject": "Global Equity SMA - intro", "messages": [
+      {"id": "msg_3031", "thread_id": "thr_303", "sender": "thabo@baobabfo.test", "direction": "inbound", "sent": "2026-11-24T12:00:00Z", "body": "Interested in an SMA with tax-lot harvesting. Can you send an overview?"},
+      {"id": "msg_3032", "thread_id": "thr_303", "sender": "demo.user@examplefirm.test", "direction": "outbound", "sent": "2026-11-26T09:30:00Z", "body": "Thanks Thabo, deck attached."}
+    ]},
+    {"id": "thr_304", "account_id": "acc_003", "channel": "email", "subject": "Renewal terms", "messages": [
+      {"id": "msg_3041", "thread_id": "thr_304", "sender": "demo.user@examplefirm.test", "direction": "outbound", "sent": "2026-11-20T11:00:00Z", "body": "Priya, draft fee schedule attached for review."},
+      {"id": "msg_3042", "thread_id": "thr_304", "sender": "priya.raman@northwindendow.test", "direction": "inbound", "sent": "2026-11-28T10:00:00Z", "body": "Thanks - reviewing with the finance committee. Wire details for the new custody account: DE89370400440532013000."},
+      {"id": "msg_3043", "thread_id": "thr_304", "sender": "demo.user@examplefirm.test", "direction": "outbound", "sent": "2026-11-29T08:00:00Z", "body": "Great, speak on the 4th."}
+    ]}
+  ],
+  "view_events": [
+    {"id": "ev_501", "document_id": "doc_201", "viewer": "sarah.okafor@meridianpension.test", "viewed_at": "2026-11-21T09:00:00Z", "external": true},
+    {"id": "ev_502", "document_id": "doc_201", "viewer": "d.lindqvist@meridianpension.test", "viewed_at": "2026-11-24T13:30:00Z", "external": true},
+    {"id": "ev_503", "document_id": "doc_201", "viewer": "sarah.okafor@meridianpension.test", "viewed_at": "2026-11-25T08:10:00Z", "external": true},
+    {"id": "ev_504", "document_id": "doc_201", "viewer": "d.lindqvist@meridianpension.test", "viewed_at": "2026-11-27T16:45:00Z", "external": true},
+    {"id": "ev_505", "document_id": "doc_201", "viewer": "demo.user@examplefirm.test", "viewed_at": "2026-11-28T10:00:00Z", "external": false},
+    {"id": "ev_506", "document_id": "doc_203", "viewer": "thabo@baobabfo.test", "viewed_at": "2026-11-27T11:00:00Z", "external": true},
+    {"id": "ev_507", "document_id": "doc_204", "viewer": "priya.raman@northwindendow.test", "viewed_at": "2026-11-21T10:00:00Z", "external": true},
+    {"id": "ev_508", "document_id": "doc_204", "viewer": "priya.raman@northwindendow.test", "viewed_at": "2026-11-25T10:00:00Z", "external": true},
+    {"id": "ev_509", "document_id": "doc_204", "viewer": "priya.raman@northwindendow.test", "viewed_at": "2026-11-27T10:00:00Z", "external": true}
+  ]
+}

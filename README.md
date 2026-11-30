@@ -1,0 +1,64 @@
+# Relationship Copilot — Phase 1 (Account Briefs) + Phase 2 (Stalled-Item Follow-Ups)
+
+Mock-first MVP: read-only retrieval → cited account briefs → trigger detection → **draft-only** follow-ups
+in a local review queue. Python 3.11+, stdlib only (pytest for tests; `anthropic` optional).
+
+## Setup & run
+```bash
+pip install -r requirements.txt   # just pytest
+make demo                         # reset ./data and run the whole pipeline on mock fixtures
+make test                         # 15 tests
+make serve                        # review UI on http://127.0.0.1:8765
+```
+CLI (`python -m app.cli ...`): `run [acct...]`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
+`approve <id>`, `reject <id>`, `release <id>` (APPROVED only → local outbox file), `audit`, `serve`.
+`--llm` switches synthesis/drafting to Claude (needs `pip install anthropic` + `ANTHROPIC_API_KEY`).
+
+## Sample output (`make demo`, abridged)
+```
+# Account Brief: Meridian Pension Fund
+## Talking points
+- 'Meridian EM Debt Mandate Proposal v2' has 4 external view(s) since sharing and no reply logged… [doc_201, ev_501, …]
+## Open Gaps
+- No external company/market notes found for this account.
+TRIGGERS
+- [REPEATED_VIEWS_NO_REPLY] acc_001: 'Meridian EM Debt Mandate Proposal v2' viewed 4x … no inbound reply logged.
+- [STALE_OUTBOUND] acc_001: Last message on 'EM Debt Mandate - proposal' was ours, 11 days ago, with no reply.
+- [OVERDUE_ACTION_ITEM] acc_001: Action item 'Send ESG screening methodology note…' was due 2026-11-25 (5 days overdue).
+DRAFTS QUEUED (status PENDING_REVIEW -- nothing is sent)
+- drf_… EMAIL_FOLLOWUP -> sarah.okafor@meridianpension.test | Following up: EM Debt Mandate
+- drf_… TASK_REMINDER -> demo.user@examplefirm.test | Follow up with Meridian Pension Fund by 2026-12-02
+- drf_… TASK_REMINDER -> demo.user@examplefirm.test | Overdue: Send ESG screening methodology note to Meridian
+```
+Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly do **not** trigger.
+
+## Layout
+| File | Role |
+|---|---|
+| `app/config.py` | Single typed config: thresholds (`PROPOSAL_VIEW_THRESHOLD=3`, `STALE_DAYS_THRESHOLD=5`), mask rules, allow-listed tools, paths, pinned `AS_OF` date for deterministic demos |
+| `app/schemas.py` | Typed artifacts, `Brief`/`Claim`, `Draft`, `DraftStatus` |
+| `app/connectors/base.py` | `CrmSource`, `DocumentSource`, `CommsSource`, `ActivitySignalSource` Protocols (read methods only) |
+| `app/connectors/mock.py` + `fixtures/firm.json` | Mock connectors/fixtures (3 accounts, deals, proposals, email/chat, view events) |
+| `app/tools.py` | Explicit tool schemas + audited, allow-listed `ToolRegistry` |
+| `app/orchestrator.py` | Fixed workflow `gather_context → synthesize_brief → evaluate_triggers → generate_drafts` |
+| `app/synthesis.py`, `app/llm.py` | Deterministic brief builder; optional Claude path (forced tool-use). Both go through citation enforcement |
+| `app/triggers.py` | Pure trigger rules |
+| `app/drafts.py` | SQLite queue, `PENDING_REVIEW → APPROVED/REJECTED` state machine, `ApprovalGate` |
+| `app/audit.py`, `app/redaction.py` | Append-only hash-chained JSONL log; PII/identifier masking |
+| `app/review_ui.py` | Stdlib review page + JSON API (localhost only) |
+
+## Guardrails (and where they're enforced)
+- **Read-only / draft-only:** connectors expose no write methods and raise `ReadOnlyViolation` for any `send_/update_/create_/…` attribute; no SMTP/HTTP client code exists. The only exit is `ApprovalGate.release`, which re-reads status from the DB, requires `APPROVED`, and appends to a local `outbox_ready.jsonl` for a human-controlled sender.
+- **Citations & gaps:** every `Claim` needs ≥1 citation to an artifact retrieved in that run; others are dropped (and logged). Missing data is emitted as **Open Gaps**.
+- **Audit:** every tool call, retrieved artifact IDs, redaction counts (never raw values), trigger hits, brief, draft create/edit/transition/release, with actor + hash chain (`audit.verify_chain()`).
+- **Masking:** emails, phones, IBAN-like and tax IDs are masked in briefs and before any model call; drafts' recipients are resolved from CRM, not from model output.
+- Drafts are idempotent per trigger key (re-running never duplicates, including rejected ones).
+
+## Swapping mock connectors for live MCP servers
+1. Implement each Protocol in `app/connectors/base.py` as a class wrapping an MCP client session (call the server's **read-only** tools and map results to the dataclasses in `schemas.py`); keep `ReadOnlySource` as a base.
+2. In `app/cli.py::build`, replace `mock_connectors()` with your 4-tuple `(crm, docs, comms, activity)`.
+3. Grant the MCP credentials read scopes only; keep `Config.ALLOWED_TOOLS` as the allow-list.
+4. Run the suite against the real connectors' output (tests (a)–(d) are connector-agnostic apart from fixture-specific IDs).
+
+## Known limits / next steps
+Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.
