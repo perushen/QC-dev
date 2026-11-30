@@ -1,4 +1,4 @@
-"""CLI:  python -m app.cli {demo|run|briefs|drafts|approve|reject|edit|release|serve|audit}"""
+"""CLI:  python -m app.cli {demo|run|schedule|brief|drafts|approve|reject|edit|release|serve|audit}"""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from .config import Config
 from .connectors.mock import mock_connectors
 from .drafts import ApprovalGate, ApprovalRequired, DraftStore, InvalidTransition
 from .orchestrator import Orchestrator
-from .schemas import Brief, DraftStatus
+from .schemas import Brief, DraftStatus, parse_dt
 
 
 def build(cfg: Config, llm: bool = False):
@@ -42,9 +42,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="app.cli")
     p.add_argument("--data-dir", default="data")
     p.add_argument("--llm", action="store_true", help="use Claude for synthesis (needs ANTHROPIC_API_KEY)")
+    p.add_argument("--as-of", help="clock override: ISO datetime, or 'now' for the real clock (default: pinned demo date)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("demo", help="reset data dir and run the full pipeline on mock data")
     r = sub.add_parser("run"); r.add_argument("accounts", nargs="*")
+    sc = sub.add_parser("schedule", help="brief accounts whose next meeting is within the lead window")
+    sc.add_argument("--lead-hours", type=int, help="override Config.BRIEF_LEAD_HOURS")
+    sc.add_argument("--dry-run", action="store_true", help="list what is due without running")
+    sc.add_argument("--force", action="store_true", help="re-brief meetings that were already briefed")
+    sc.add_argument("--watch", action="store_true", help="keep polling every Config.SCHEDULER_POLL_SECONDS")
     sub.add_parser("drafts")
     for n in ("approve", "reject", "release"):
         sub.add_parser(n).add_argument("draft_id")
@@ -56,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from pathlib import Path
     cfg = replace(Config(), DATA_DIR=Path(a.data_dir))
+    if a.as_of:
+        cfg = replace(cfg, AS_OF=None if a.as_of == "now" else parse_dt(a.as_of))
+    if getattr(a, "lead_hours", None) is not None:
+        cfg = replace(cfg, BRIEF_LEAD_HOURS=a.lead_hours)
     if a.cmd == "demo":
         shutil.rmtree(cfg.DATA_DIR, ignore_errors=True)
     orch, store, audit, gate = build(cfg, a.llm)
@@ -66,6 +76,27 @@ def main(argv: list[str] | None = None) -> int:
             if a.cmd == "demo":
                 print(f"\nNext: `python -m app.cli drafts`, `approve <id>`, or `python -m app.cli serve`\n"
                       f"Audit log: {cfg.audit_path} (chain valid: {audit.verify_chain()})")
+        elif a.cmd == "schedule":
+            from .scheduler import ScheduleState, run_due, watch
+            state = ScheduleState(cfg)
+
+            def report(due, res) -> None:
+                print(f"[{cfg.now():%Y-%m-%d %H:%M}] {len(due)} meeting(s) within {cfg.BRIEF_LEAD_HOURS}h needing a brief")
+                for d in due:
+                    print(f"- {d.account_id} {d.account_name}: meeting {d.meeting_at} (in {d.hours_until}h)"
+                          + (f" -> {cfg.briefs_dir / (d.account_id + '.md')}" if res else " [dry run]" if a.dry_run else ""))
+                if res:
+                    print(f"  run_id={res.run_id}  briefs={len(res.briefs)}  new_drafts={len(res.drafts)} (PENDING_REVIEW)")
+
+            if a.watch:
+                if cfg.AS_OF:
+                    print("note: the clock is pinned to the demo date; pass `--as-of now` for a live schedule", file=sys.stderr)
+                try:
+                    watch(orch, cfg, state, audit, on_poll=report)
+                except KeyboardInterrupt:
+                    pass
+            else:
+                report(*run_due(orch, cfg, state, audit, force=a.force, dry_run=a.dry_run))
         elif a.cmd == "drafts":
             for d in store.list():
                 print(f"{d.id}  {d.status.value:<15} {d.kind.value:<15} {d.to:<35} {d.subject}")

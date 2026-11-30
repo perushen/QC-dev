@@ -1,4 +1,4 @@
-.PHONY: demo test serve clean
+.PHONY: demo test serve schedule clean
 PY ?= python3
 
 demo:
@@ -9,6 +9,9 @@ test:
 
 serve:
 	$(PY) -m app.cli serve
+
+schedule:
+	$(PY) -m app.cli schedule
 
 clean:
 	rm -rf data

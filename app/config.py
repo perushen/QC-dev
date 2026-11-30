@@ -30,6 +30,10 @@ class Config:
     OVERDUE_DAYS_THRESHOLD: int = 0  # action item overdue if due < as_of - N days
     RECENT_THREAD_DAYS: int = 45  # window for "recent threads" in briefs
 
+    # --- Scheduled pre-meeting runs ---
+    BRIEF_LEAD_HOURS: int = 72  # brief an account once its meeting is this close
+    SCHEDULER_POLL_SECONDS: int = 900  # `schedule --watch` polling interval
+
     # --- Time. Pinned so demo/tests are deterministic; None => real clock. ---
     AS_OF: datetime | None = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 

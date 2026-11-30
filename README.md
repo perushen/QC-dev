@@ -7,10 +7,10 @@ in a local review queue. Python 3.11+, stdlib only (pytest for tests; `anthropic
 ```bash
 pip install -r requirements.txt   # just pytest
 make demo                         # reset ./data and run the whole pipeline on mock fixtures
-make test                         # 15 tests
+make test                         # 22 tests
 make serve                        # review UI on http://127.0.0.1:8765
 ```
-CLI (`python -m app.cli ...`): `run [acct...]`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
+CLI (`python -m app.cli ...`): `run [acct...]`, `schedule`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
 `approve <id>`, `reject <id>`, `release <id>` (APPROVED only → local outbox file), `audit`, `serve`.
 `--llm` switches synthesis/drafting to Claude (needs `pip install anthropic` + `ANTHROPIC_API_KEY`).
 
@@ -32,6 +32,21 @@ DRAFTS QUEUED (status PENDING_REVIEW -- nothing is sent)
 ```
 Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly do **not** trigger.
 
+## Scheduled runs before meetings
+`python -m app.cli schedule` (or `make schedule`) briefs every account whose next CRM meeting is within
+`Config.BRIEF_LEAD_HOURS` (default 72) and runs the same pipeline for it, so stalled-item drafts are queued too.
+Each (account, meeting time) is briefed once; a rescheduled meeting is briefed again. Past meetings are ignored.
+
+```bash
+python -m app.cli schedule --dry-run        # list what is due, run nothing
+python -m app.cli schedule                  # one-shot: suits cron / a scheduled task
+python -m app.cli --as-of now schedule --watch   # keep polling every SCHEDULER_POLL_SECONDS (15 min)
+```
+Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO datetime|now>`. The clock is pinned to
+2026-11-30 for the demo, so pass `--as-of now` for a live schedule. Example cron entry (hourly):
+`7 * * * * cd /path/to/repo && python3 -m app.cli --as-of now schedule`. Every check and scheduled brief is audited
+(`schedule_checked`, `scheduled_brief`).
+
 ## Layout
 | File | Role |
 |---|---|
@@ -43,6 +58,7 @@ Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly
 | `app/orchestrator.py` | Fixed workflow `gather_context → synthesize_brief → evaluate_triggers → generate_drafts` |
 | `app/synthesis.py`, `app/llm.py` | Deterministic brief builder; optional Claude path (forced tool-use). Both go through citation enforcement |
 | `app/triggers.py` | Pure trigger rules |
+| `app/scheduler.py` | Pre-meeting scheduling: due-meeting detection, once-per-meeting state, `--watch` loop |
 | `app/drafts.py` | SQLite queue, `PENDING_REVIEW → APPROVED/REJECTED` state machine, `ApprovalGate` |
 | `app/audit.py`, `app/redaction.py` | Append-only hash-chained JSONL log; PII/identifier masking |
 | `app/review_ui.py` | Stdlib review page + JSON API (localhost only) |
@@ -61,4 +77,4 @@ Northwind (3 views but client replied) and Baobab (1 view, 4 days old) correctly
 4. Run the suite against the real connectors' output (tests (a)–(d) are connector-agnostic apart from fixture-specific IDs).
 
 ## Known limits / next steps
-Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.
+Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); scheduled briefs are generated once per meeting and not refreshed closer to it (use `--force`); Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.
