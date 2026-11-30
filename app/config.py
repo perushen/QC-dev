@@ -40,8 +40,15 @@ class Config:
     # --- Time. Pinned so demo/tests are deterministic; None => real clock. ---
     AS_OF: datetime | None = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 
-    # --- Identity / attribution ---
+    # --- Identity / attribution (CLI and pipeline runs; the review UI uses the signed-in user) ---
     ACTOR: str = "demo.user@examplefirm.test"
+
+    # --- Review UI login ---
+    SESSION_TTL_MINUTES: int = 480  # sign-in lasts one working day
+    MAX_LOGIN_ATTEMPTS: int = 5  # consecutive failures before a username is locked
+    LOGIN_LOCKOUT_SECONDS: int = 300
+    MIN_PASSWORD_LENGTH: int = 12
+    PASSWORD_HASH_ITERATIONS: int = 600_000  # PBKDF2-HMAC-SHA256
 
     # --- PII / identifier masking before any external model call ---
     MASK_RULES: tuple[MaskRule, ...] = DEFAULT_MASK_RULES
@@ -76,6 +83,10 @@ class Config:
     @property
     def briefs_dir(self) -> Path:
         return self.DATA_DIR / "briefs"
+
+    @property
+    def users_path(self) -> Path:
+        return self.DATA_DIR / "users.json"
 
     @property
     def outbox_path(self) -> Path:

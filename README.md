@@ -7,11 +7,12 @@ in a local review queue. Python 3.11+, stdlib only (pytest for tests; `anthropic
 ```bash
 pip install -r requirements.txt   # just pytest
 make demo                         # reset ./data and run the whole pipeline on mock fixtures
-make test                         # 27 tests
-make serve                        # review UI on http://127.0.0.1:8765
+make test                         # 35 tests
+python -m app.cli user add you@firm.example   # create a review UI login (prompts for a password)
+make serve                        # review UI on http://127.0.0.1:8765 (sign-in required)
 ```
 CLI (`python -m app.cli ...`): `run [acct...]`, `schedule`, `brief <acct>`, `drafts`, `edit <id> --subject/--body`,
-`approve <id>`, `reject <id>`, `release <id>` (APPROVED only → local outbox file), `audit`, `serve`.
+`approve <id>`, `reject <id>`, `release <id>` (APPROVED only → local outbox file), `user add|list|remove`, `audit`, `serve`.
 `--llm` switches synthesis/drafting to Claude (needs `pip install anthropic` + `ANTHROPIC_API_KEY`).
 
 ## Sample output (`make demo`, abridged)
@@ -67,7 +68,19 @@ Options: `--lead-hours N`, `--force` (re-brief), and the global `--as-of <ISO da
 | `app/scheduler.py` | Pre-meeting scheduling: due-meeting detection, advance + day-of stages, `--watch` loop |
 | `app/drafts.py` | SQLite queue, `PENDING_REVIEW → APPROVED/REJECTED` state machine, `ApprovalGate` |
 | `app/audit.py`, `app/redaction.py` | Append-only hash-chained JSONL log; PII/identifier masking |
-| `app/review_ui.py` | Stdlib review page + JSON API (localhost only) |
+| `app/review_ui.py`, `app/auth.py` | Stdlib review page + JSON API (localhost only) behind a login; users, sessions, lockout |
+
+## Review UI login
+The review UI and its whole API require signing in; `serve` refuses to start until a login exists.
+- `python -m app.cli user add <username>` (or `--password-stdin`), `user list`, `user remove <username>`. Passwords need
+  12+ characters and are stored as salted PBKDF2-HMAC-SHA256 hashes in `data/users.json`; `make demo` keeps them.
+- Sessions are an `HttpOnly`, `SameSite=Strict` cookie lasting `SESSION_TTL_MINUTES` (8 h); restarting the server signs
+  everyone out. POSTs also need the session's CSRF token.
+- Five consecutive failures lock a username for five minutes. Logins, failures, lockouts and sign-outs are audited.
+- Approve / edit / reject / release are attributed to the signed-in user. The terminal CLI still uses `Config.ACTOR`.
+
+This is basic local authentication for a tool bound to `127.0.0.1`: there are no roles (every login can approve) and
+no TLS. Before sharing it on a network, put it behind HTTPS and the firm's SSO.
 
 ## Market & company notes
 `MarketNotesSource.get_market_notes(account_id)` supplies external research/news/press notes. Notes from the last
@@ -90,4 +103,4 @@ it is masked and cited, and the model prompt treats it as data, never as instruc
 4. Run the suite against the real connectors' output (tests (a)–(d) are connector-agnostic apart from fixture-specific IDs).
 
 ## Known limits / next steps
-Auth for the review UI is a placeholder (`Config.ACTOR`); open-question extraction is heuristic in the deterministic path (richer with `--llm`); the day-of refresh needs the scheduler to run at least once that day before the meeting starts; Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.
+Review UI login is local username/password with no roles, TLS or SSO; timestamps (including audit entries for logins and approvals) follow the pinned demo clock unless you pass `--as-of now`; open-question extraction is heuristic in the deterministic path (richer with `--llm`); the day-of refresh needs the scheduler to run at least once that day before the meeting starts; Phase 3 metrics (hours saved, draft-edit rate) are not implemented — `edited` is already stored on each draft to compute edit rate.

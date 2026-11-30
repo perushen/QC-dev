@@ -1,4 +1,4 @@
-"""CLI:  python -m app.cli {demo|run|schedule|brief|drafts|approve|reject|edit|release|serve|audit}"""
+"""CLI:  python -m app.cli {demo|run|schedule|brief|drafts|approve|reject|edit|release|user|serve|audit}"""
 from __future__ import annotations
 
 import argparse
@@ -57,6 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("edit"); e.add_argument("draft_id"); e.add_argument("--subject"); e.add_argument("--body")
     b = sub.add_parser("brief"); b.add_argument("account_id")
     sv = sub.add_parser("serve"); sv.add_argument("--port", type=int, default=8765)
+    us = sub.add_parser("user", help="manage review UI logins").add_subparsers(dest="user_cmd", required=True)
+    ua = us.add_parser("add"); ua.add_argument("username")
+    ua.add_argument("--password-stdin", action="store_true", help="read the password from stdin instead of prompting")
+    us.add_parser("list")
+    us.add_parser("remove").add_argument("username")
     sub.add_parser("audit")
     a = p.parse_args(argv)
 
@@ -66,8 +71,13 @@ def main(argv: list[str] | None = None) -> int:
         cfg = replace(cfg, AS_OF=None if a.as_of == "now" else parse_dt(a.as_of))
     if getattr(a, "lead_hours", None) is not None:
         cfg = replace(cfg, BRIEF_LEAD_HOURS=a.lead_hours)
-    if a.cmd == "demo":
+    if a.cmd == "demo":  # reset everything except review UI logins
+        users = cfg.users_path.read_bytes() if cfg.users_path.exists() else None
         shutil.rmtree(cfg.DATA_DIR, ignore_errors=True)
+        if users is not None:
+            cfg.DATA_DIR.mkdir(parents=True)
+            cfg.users_path.write_bytes(users)
+            cfg.users_path.chmod(0o600)
     orch, store, audit, gate = build(cfg, a.llm)
     who = cfg.ACTOR
     try:
@@ -113,10 +123,30 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "audit":
             for ev in audit.read():
                 print(ev["ts"], ev["event"], {k: v for k, v in ev.items() if k not in ("ts", "event", "hash", "prev_hash", "actor")})
+        elif a.cmd == "user":
+            from .auth import AuthService
+            auth = AuthService(cfg, audit)
+            if a.user_cmd == "add":
+                if a.password_stdin:
+                    pw = sys.stdin.readline().rstrip("\n")
+                else:
+                    import getpass
+                    pw = getpass.getpass(f"Password for {a.username} (min {cfg.MIN_PASSWORD_LENGTH} chars): ")
+                    if getpass.getpass("Repeat password: ") != pw:
+                        raise ValueError("passwords do not match")
+                print(f"added {auth.add_user(a.username, pw)}")
+            elif a.user_cmd == "list":
+                print("\n".join(auth.list_users()) or "(no users)")
+            elif a.user_cmd == "remove":
+                print("removed" if auth.remove_user(a.username) else "no such user")
         elif a.cmd == "serve":
+            from .auth import AuthService
             from .review_ui import serve
-            serve(cfg, store, gate, a.port)
-    except (InvalidTransition, ApprovalRequired, KeyError) as ex:
+            auth = AuthService(cfg, audit)
+            if not auth.has_users():
+                raise ValueError("no review UI logins exist yet; create one with: python -m app.cli user add <username>")
+            serve(cfg, store, gate, auth, a.port)
+    except (InvalidTransition, ApprovalRequired, KeyError, ValueError) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2
     return 0
