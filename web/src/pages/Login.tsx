@@ -13,11 +13,18 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
+  const [failures, setFailures] = useState(0);
   const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.title = "Sign in · Relationship Copilot";
   }, []);
+
+  // Move to the message once it is on the page (after every failed attempt, even when the wording
+  // is the same as last time), so that it is read out and the next Tab continues from it.
+  useEffect(() => {
+    if (failures) errorRef.current?.focus();
+  }, [failures]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -40,7 +47,7 @@ export function LoginPage() {
         : "Sign-in is unavailable right now. Try again in a moment.",
       );
       setPassword("");
-      window.setTimeout(() => errorRef.current?.focus(), 0);
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }

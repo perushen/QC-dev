@@ -1,9 +1,10 @@
 """Throwaway server for the browser tests and for taking screenshots.
 
 Builds the real application on a temporary data directory with the mock data and the demo logins,
-and adds one test-only route, POST /__e2e__/reset, that swaps in a completely fresh instance so
-every test starts from the same state. Nothing here ships: the product is started with
-`python -m app.cli serve`, which has no such route.
+and adds two test-only routes: POST /__e2e__/reset swaps in a completely fresh instance so every
+test starts from the same state, and GET /__e2e__/has-key answers true or false (never the value)
+so the "no key reaches the browser" test can show that there was a value to leak. Nothing here
+ships: the product is started with `python -m app.cli serve`, which has no such routes.
 
     python web/e2e/server.py [port]
 """
@@ -53,6 +54,11 @@ class Resettable:
             self.app = self._fresh()
             await send({"type": "http.response.start", "status": 204, "headers": []})
             await send({"type": "http.response.body", "body": b""})
+            return
+        if scope["type"] == "http" and scope["path"] == "/__e2e__/has-key" and scope["method"] == "GET":
+            body = b'{"has_key": true}' if os.environ.get("ANTHROPIC_API_KEY") else b'{"has_key": false}'
+            await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": body})
             return
         await self.app(scope, receive, send)
 

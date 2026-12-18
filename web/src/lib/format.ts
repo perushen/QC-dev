@@ -1,14 +1,18 @@
 // Dates, numbers and labels. One unambiguous date style everywhere ("30 Nov 2026"), matching the
 // wording the server uses in assistant answers. Relative wording ("in 2 days") is always measured
 // from the server's clock (`asOf`), which is pinned in the demo, never from the browser's.
+//
+// Dates are assembled here rather than by the browser's locale data, so that every browser prints
+// exactly what the server prints ("12 Sep 2026", where some locale data would say "12 Sept 2026").
 
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
-const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const LONG_DAY = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const SHORT_DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short" });
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = [
+  "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const two = (n: number) => String(n).padStart(2, "0");
 
 /** Parse an API timestamp. A bare date is a calendar day, so it is read in local time (not UTC). */
 export function parseDate(iso: string): Date {
@@ -20,26 +24,34 @@ export function hasTime(iso: string): boolean {
   return !DATE_ONLY.test(iso);
 }
 
+/** A value that is not a date is shown as it arrived: odd, but visible, and never a crashed page. */
+const valid = (d: Date) => !Number.isNaN(d.getTime());
+
 export function fmtDate(iso: string | null | undefined): string {
-  return iso ? DATE.format(parseDate(iso)) : "Not recorded";
+  if (!iso) return "Not recorded";
+  const d = parseDate(iso);
+  return valid(d) ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : iso;
 }
 
 export function fmtTime(iso: string): string {
-  return TIME.format(parseDate(iso));
+  const d = parseDate(iso);
+  return valid(d) ? `${two(d.getHours())}:${two(d.getMinutes())}` : "";
 }
 
 export function fmtDateTime(iso: string | null | undefined): string {
   if (!iso) return "Not recorded";
-  return hasTime(iso) ? `${fmtDate(iso)}, ${fmtTime(iso)}` : fmtDate(iso);
+  return hasTime(iso) && valid(parseDate(iso)) ? `${fmtDate(iso)}, ${fmtTime(iso)}` : fmtDate(iso);
 }
 
 export function fmtLongDay(iso: string): string {
-  return LONG_DAY.format(parseDate(iso));
+  const d = parseDate(iso);
+  return valid(d) ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}` : iso;
 }
 
 export function dayParts(iso: string): { weekday: string; day: string; month: string } {
   const d = parseDate(iso);
-  return { weekday: SHORT_DAY.format(d), day: String(d.getDate()), month: MONTH.format(d) };
+  if (!valid(d)) return { weekday: "", day: "?", month: "" };
+  return { weekday: WEEKDAYS[d.getDay()]!.slice(0, 3), day: String(d.getDate()), month: MONTHS[d.getMonth()]! };
 }
 
 function startOfDay(d: Date): number {
@@ -133,6 +145,7 @@ export function versionSourceLabel(source: string): string {
 /** The bit before the @, for showing who did something without printing a whole address. */
 export function shortUser(username: string | null | undefined): string {
   if (!username) return "Unknown";
+  if (username.startsWith("system:")) return "System"; // the scheduler or the pipeline, not a person
   return username.split("@")[0]!.split(/[._]/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
 }
 

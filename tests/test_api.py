@@ -1,5 +1,6 @@
 """API and integration tests for the web tier: authorization, drafts, dashboard, hardening."""
 import json
+import re
 from dataclasses import replace
 
 import pytest
@@ -86,6 +87,42 @@ def test_every_private_route_needs_a_session_and_every_change_needs_the_csrf_tok
             if method != "GET":  # signed in but without the token: refused before any handler runs
                 assert signed_in.c.request(method, path, json={}).status_code == 403, (method, path)
     assert web.anon().get("/api/health").json() == {"ok": True}
+
+
+def test_the_only_ways_to_change_anything_are_the_listed_ones_and_none_of_them_sends(web):
+    """An allowlist of every route that can change state. A new write endpoint has to be added here
+    on purpose, and nothing in the table sends a message or writes to an outside system: the single
+    outward step is the approval-gated release to the local outbox."""
+    unknown = "/api/{rest:path}"  # the catch-all that answers 404 for any address not listed below
+    changing = sorted((m, r.path) for r in api_routes(web.app) if r.path != unknown
+                      for m in r.methods - {"GET", "HEAD", "OPTIONS"})
+    assert changing == [
+        ("DELETE", "/api/assistant/history"),
+        ("POST", "/api/accounts/{account_id}/run"),
+        ("POST", "/api/assistant/messages"),
+        ("POST", "/api/assistant/proposals/{proposal_id}/apply"),
+        ("POST", "/api/assistant/proposals/{proposal_id}/discard"),
+        ("POST", "/api/drafts/{draft_id}/approve"),
+        ("POST", "/api/drafts/{draft_id}/reject"),
+        ("POST", "/api/drafts/{draft_id}/release"),
+        ("POST", "/api/drafts/{draft_id}/restore"),
+        ("POST", "/api/login"),
+        ("POST", "/api/logout"),
+        ("POST", "/api/password"),
+        ("POST", "/api/recommendations/state"),
+        ("POST", "/api/session/refresh"),
+        ("POST", "/api/snapshot/refresh"),
+        ("PUT", "/api/drafts/{draft_id}"),
+        ("PUT", "/api/settings"),
+    ]
+    every = [r.path for r in api_routes(web.app)]
+    assert not [p for p in every if re.search(r"send|mail|smtp|deliver|forward|webhook", p)]
+    # Guessable send routes answer like any other unknown address, even signed in with the token.
+    api = web.login()
+    d = api.get("/api/drafts").json()[0]
+    for path in ("/api/send", "/api/email", "/api/outbox/send", f"/api/drafts/{d['id']}/send", f"/api/drafts/{d['id']}/email"):
+        assert api.post(path, {"to": "client@example.test"}).status_code == 404, path
+    assert not web.cfg.outbox_path.exists()
 
 
 def test_the_session_probe_answers_only_about_the_caller(web):
@@ -284,6 +321,10 @@ def test_a_brief_can_be_generated_on_request(cfg):
     assert all(d["status"] == "PENDING_REVIEW" for d in r.json()["new_drafts"])
     assert api.post("/api/accounts/acc_001/run").json()["new_drafts"] == []  # idempotent
     assert web.events("run_requested")[0]["user"] == DEMO and not web.cfg.outbox_path.exists()
+    # The run itself names the person who asked from its first entry, so a run that failed
+    # part-way would still be attributable.
+    started = web.events("run_started")
+    assert started and all(e["user"] == DEMO and e["accounts"] == ["acc_001"] for e in started)
 
 
 def test_tasks_analytics_search_and_settings(web):

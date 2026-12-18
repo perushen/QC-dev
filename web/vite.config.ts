@@ -7,5 +7,12 @@ export default defineConfig({
   plugins: [react()],
   build: { outDir: "../app/web/dist", emptyOutDir: true, sourcemap: false },
   server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8765" } },
-  test: { environment: "jsdom", include: ["tests/**/*.test.{ts,tsx}"], setupFiles: ["tests/setup.ts"], restoreMocks: true },
+  test: {
+    environment: "jsdom",
+    include: ["tests/**/*.test.{ts,tsx}"],
+    setupFiles: ["tests/setup.ts"],
+    restoreMocks: true,
+    // One process per test file: the date tests switch the process time zone, which threads share.
+    pool: "forks",
+  },
 });

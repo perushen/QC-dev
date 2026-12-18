@@ -42,9 +42,18 @@ export function routeContext(pathname: string): AssistantContext {
   const ctx: AssistantContext = { route: pathname };
   const account = /^\/(?:accounts|briefs)\/([^/]+)/.exec(pathname);
   const draft = /^\/drafts\/([^/]+)/.exec(pathname);
-  if (account) ctx.account_id = decodeURIComponent(account[1]!);
-  if (draft) ctx.draft_id = decodeURIComponent(draft[1]!);
+  if (account) ctx.account_id = decoded(account[1]!);
+  if (draft) ctx.draft_id = decoded(draft[1]!);
   return ctx;
+}
+
+/** A mistyped address (a stray %) must not take the page down: use the text as it stands. */
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
 }
 
 export function AssistantProvider({ children }: { children: ReactNode }) {

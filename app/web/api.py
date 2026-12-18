@@ -301,7 +301,7 @@ def create_app(svc: Services) -> FastAPI:
         the masked context goes to the configured model; either way nothing is sent to a client."""
         ws.ctx(account_id)  # authorise before doing any work
         with run_lock:
-            res = svc.orch.run([account_id])
+            res = svc.orch.run([account_id], requested_by=ws.user.username)
         audit.record("run_requested", res.run_id, user=ws.user.username, account_id=account_id)
         return {"run_id": res.run_id, "brief": ws.brief_dict(account_id), "hits": len(res.hits),
                 "new_drafts": [ws.draft_dict(d) for d in res.drafts]}

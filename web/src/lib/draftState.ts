@@ -24,6 +24,7 @@ export type EditorAction =
   | { type: "save_started" }
   | { type: "save_succeeded"; saved: SavedCopy }
   | { type: "save_failed"; message: string }
+  | { type: "error_cleared" }
   | { type: "server_changed"; saved: SavedCopy }
   | { type: "take_server" }
   | { type: "keep_mine" }
@@ -80,6 +81,20 @@ export function approveBlocker(s: EditorState, draftStatus: string): string | nu
   }
 }
 
+export type DraftAction = "save" | "approve" | "reject" | "release" | "restore";
+
+/** Why the server refused a change to a draft (HTTP 409), in the reviewer's words. The server's own
+ * message names internal identifiers, so it is never shown. */
+export function refusalText(code: string | undefined, action: DraftAction): string {
+  if (code === "approval_required") return "This draft has to be approved before it can be released.";
+  if (code === "invalid_state") {
+    return action === "release" ? "This draft has already been released, or is no longer approved."
+      : "This draft has already been decided, so it can no longer be changed.";
+  }
+  return action === "save" ? "A newer version of this draft was saved while you were editing."
+    : "This draft changed while you were reviewing it.";
+}
+
 export function editorReducer(s: EditorState, a: EditorAction): EditorState {
   switch (a.type) {
     case "edit":
@@ -92,6 +107,9 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
       return { ...s, saved: a.saved, saving: false, error: null, conflict: null };
     case "save_failed":
       return { ...s, saving: false, error: a.message };
+    case "error_cleared":
+      // The cause of a failed save has gone (the person signed in again): the text is simply unsaved.
+      return s.error ? { ...s, error: null } : s;
     case "server_changed":
       if (a.saved.version === s.saved.version && a.saved.subject === s.saved.subject && a.saved.body === s.saved.body) {
         return s;

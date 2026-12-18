@@ -19,7 +19,7 @@ from . import triggers
 from .access import AccessPolicy, NotFound, User
 from .audit import AuditLog
 from .config import Config
-from .drafts import DraftStore, released_ids
+from .drafts import DraftStore
 from .orchestrator import Orchestrator
 from .redaction import Masker
 from .schemas import Brief, Draft, DraftKind, DraftStatus, TriggerHit, parse_dt
@@ -269,7 +269,10 @@ class Workspace:
         if account_id not in self._ctx:
             return None
         p = self.cfg.briefs_dir / f"{account_id}.json"
-        return Brief.from_dict(json.loads(p.read_text())) if p.exists() else None
+        try:
+            return Brief.from_dict(json.loads(p.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            return None
 
     def brief_dict(self, account_id: str) -> dict:
         self.ctx(account_id)  # authorize
@@ -307,7 +310,7 @@ class Workspace:
 
     def draft_dict(self, d: Draft, with_versions: bool = False) -> dict:
         if self._released is None:
-            self._released = released_ids(self.cfg)
+            self._released = self.store.released_ids()
         out = {**d.to_dict(), "account_name": self._ctx[d.account_id].account.name,
                "citations": self.cites(d.citations), "rationale": self.m(d.rationale),
                "released": d.id in self._released}
@@ -338,8 +341,10 @@ class Workspace:
                 hit("document", doc.title, f"{doc.kind.replace('_', ' ').title()} · {a.name}", a.id, doc.excerpt)
             for i in c.items:
                 hit("task", self.m(i.description), f"Due {self.cfg.day(i.due)} · {a.name}", a.id)
+        words = {DraftStatus.PENDING_REVIEW: "Awaiting review", DraftStatus.APPROVED: "Approved",
+                 DraftStatus.REJECTED: "Rejected"}  # the same words the rest of the interface uses
         for d in self.drafts():
-            hit("draft", d.subject, f"{d.status.value.replace('_', ' ').title()} · {self._ctx[d.account_id].account.name}", d.id, d.body)
+            hit("draft", d.subject, f"{words[d.status]} · {self._ctx[d.account_id].account.name}", d.id, d.body)
         return out[:limit]
 
     # ------------------------------------------------------------------ artifacts (citation targets)

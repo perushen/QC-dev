@@ -141,11 +141,11 @@ function Body({ a }: { a: Analytics }) {
       </Card>
 
       <Card title="Your review activity">
-        <section className="stats stats--inline" aria-label="Your review activity">
+        <div className="stats stats--inline">
           <StatTile label="Drafts you approved" value={a.my_review_activity.approved} />
           <StatTile label="Drafts you rejected" value={a.my_review_activity.rejected} />
           <StatTile label="Edits you saved" value={a.my_review_activity.edited} />
-        </section>
+        </div>
         <p className="muted small">Counted from the audit log, which records every decision with the reviewer's name.</p>
       </Card>
     </>

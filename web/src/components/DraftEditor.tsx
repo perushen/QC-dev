@@ -5,12 +5,13 @@ import { useEffect, useReducer, useState, type KeyboardEvent, type ReactNode } f
 import { Link } from "react-router";
 import { ApiError, messageOf, post, put } from "../api";
 import {
-  approveBlocker, canApprove, canSave, editorReducer, initEditor, isDirty, saveStatus, validationError,
-  type EditorState, type SaveStatus, type SavedCopy,
+  approveBlocker, canApprove, canSave, editorReducer, initEditor, isDirty, refusalText, saveStatus, validationError,
+  type DraftAction, type EditorState, type SaveStatus, type SavedCopy,
 } from "../lib/draftState";
 import { cx, draftKindLabel, fmtDateTime, plural, shortUser, triggerLabel, versionSourceLabel } from "../lib/format";
 import { prime, useQuery } from "../lib/query";
 import { invalidateWork, useAssistant } from "../store/assistant";
+import { useSession } from "../store/session";
 import { useToast } from "../store/toast";
 import { useUnsavedGuard } from "../store/unsaved";
 import type { Draft, DraftVersion } from "../types";
@@ -70,6 +71,13 @@ function useEditing(draft: Draft, reload: () => void, scope: "page" | "panel"): 
 
   useUnsavedGuard(editable && isDirty(state), `the draft "${state.saved.subject}"`, scope);
 
+  // A save that failed because the session had ended is no longer a failure once the person has
+  // signed in again: the text is simply unsaved, and the status should say so.
+  const signedIn = useSession().status === "authenticated";
+  useEffect(() => {
+    if (signedIn) dispatch({ type: "error_cleared" });
+  }, [signedIn]);
+
   const save = async () => {
     if (!canSave(state)) return;
     dispatch({ type: "save_started" });
@@ -81,9 +89,13 @@ function useEditing(draft: Draft, reload: () => void, scope: "page" | "panel"): 
       prime(`/drafts/${draft.id}`, saved);
       invalidateWork();
     } catch (err) {
-      dispatch({ type: "save_failed", message: messageOf(err) });
-      if (err instanceof ApiError && err.status === 409) reload(); // newer version, or already decided
-      else toast({ tone: "error", text: `The draft was not saved. ${messageOf(err)}` });
+      const refused = err instanceof ApiError && err.status === 409;
+      const message = refused ? refusalText(err.code, "save") : messageOf(err);
+      dispatch({ type: "save_failed", message });
+      // A refusal means the stored draft moved on: fetch it. A newer version then shows as a conflict
+      // (the unsaved text is kept); a decision made elsewhere locks the editor.
+      if (refused) reload();
+      if (!refused || err.code === "invalid_state") toast({ tone: "error", text: `The draft was not saved. ${message}` });
     }
   };
 
@@ -225,17 +237,27 @@ function FullInner({ draft, reload }: { draft: Draft; reload: () => void }) {
     setError(null);
   };
 
-  const run = async (path: string, body: unknown, done: string) => {
+  const run = async (action: Exclude<DraftAction, "save">, body: unknown, done: string) => {
     setBusy(true);
     setError(null);
     try {
-      ed.adopt(await post<Draft>(`/drafts/${draft.id}/${path}`, body));
+      ed.adopt(await post<Draft>(`/drafts/${draft.id}/${action}`, body));
       setPending(null);
       setNote("");
       toast({ tone: "success", text: done });
     } catch (err) {
-      setError(messageOf(err));
-      if (err instanceof ApiError && err.status === 409) reload();
+      if (err instanceof ApiError && err.status === 409) {
+        // The draft changed underneath this question. Close it rather than leave "Approve" one
+        // click away: a decision has to be made against text the reviewer has actually read.
+        setPending(null);
+        reload();
+        toast({
+          tone: "error",
+          text: `${refusalText(err.code, action)} Nothing was changed. The current draft is now shown: read it before deciding.`,
+        });
+      } else {
+        setError(messageOf(err));
+      }
     } finally {
       setBusy(false);
     }

@@ -14,6 +14,7 @@ from . import synthesis, triggers
 from .audit import AuditLog
 from .config import Config
 from .drafts import DraftStore
+from .fileio import atomic_write_text
 from .redaction import Masker
 from .schemas import (Brief, Draft, DraftKind, DraftStatus, TriggerHit, TriggerType)
 from .tools import ToolRegistry
@@ -69,8 +70,9 @@ class Orchestrator:
             self.audit.record("claims_dropped", run_id, account_id=ctx.account.id, count=len(dropped))
         self.cfg.briefs_dir.mkdir(parents=True, exist_ok=True)
         base = self.cfg.briefs_dir / f"{ctx.account.id}"
-        base.with_suffix(".json").write_text(json.dumps(brief.to_dict(), indent=2))
-        base.with_suffix(".md").write_text(brief.to_markdown())
+        # Replaced in one step: the web server may be reading this brief while a run rewrites it.
+        atomic_write_text(base.with_suffix(".json"), json.dumps(brief.to_dict(), indent=2))
+        atomic_write_text(base.with_suffix(".md"), brief.to_markdown())
         self.audit.record("brief_generated", run_id, account_id=ctx.account.id,
                           claims=len(brief.all_claims()), cited_ids=sorted({i for c in brief.all_claims() for i in c.citations}),
                           open_gaps=len(brief.open_gaps))
@@ -151,11 +153,19 @@ class Orchestrator:
         return f"Following up: {topic}", body
 
     # ---- full run ----
-    def run(self, account_ids: list[str] | None = None) -> RunResult:
+    def run(self, account_ids: list[str] | None = None, requested_by: str | None = None) -> RunResult:
+        """Run the pipeline for the given accounts (all of them when none are named).
+
+        `requested_by` is the signed-in person who asked for the run, when a person did. It is
+        written into the run's first audit entry, so every retrieval and draft in the run can be
+        traced to them even if the run fails part-way."""
         run_id = f"run-{self.cfg.now():%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
         res = RunResult(run_id)
         ids = account_ids or [a.id for a in self.crm.list_accounts()]
-        self.audit.record("run_started", run_id, accounts=ids, llm=bool(self.llm), as_of=self.cfg.now().isoformat())
+        started: dict[str, object] = {"accounts": ids, "llm": bool(self.llm), "as_of": self.cfg.now().isoformat()}
+        if requested_by:
+            started["user"] = requested_by
+        self.audit.record("run_started", run_id, **started)
         for aid in ids:
             tools = ToolRegistry(self.cfg, self.audit, run_id, *self.connectors_tuple())
             ctx = self.gather_context(run_id, aid, tools)

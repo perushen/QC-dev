@@ -130,7 +130,8 @@ def main(argv: list[str] | None = None) -> int:
             for d in store.list():
                 print(f"{d.id}  {d.status.value:<15} {d.kind.value:<15} {d.to:<35} {d.subject}")
         elif a.cmd == "brief":
-            print(Brief.from_dict(json.loads((cfg.briefs_dir / f"{a.account_id}.json").read_text())).to_markdown())
+            print(Brief.from_dict(json.loads(
+                (cfg.briefs_dir / f"{a.account_id}.json").read_text(encoding="utf-8"))).to_markdown())
         elif a.cmd == "approve":
             print(store.approve(a.draft_id, who).status.value)
         elif a.cmd == "reject":

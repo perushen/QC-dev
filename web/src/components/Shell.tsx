@@ -6,7 +6,7 @@ import {
 import { NavLink, Outlet, ScrollRestoration, useBlocker, useLocation, useNavigate } from "react-router";
 import { ApiError, messageOf } from "../api";
 import { cx, fmtDate, humanize, initials } from "../lib/format";
-import { NARROW, useMedia } from "../lib/media";
+import { NARROW, OVERLAY, useMedia } from "../lib/media";
 import { useQuery } from "../lib/query";
 import { useAssistant } from "../store/assistant";
 import { useMe, useSession } from "../store/session";
@@ -205,7 +205,11 @@ function SessionDialogs() {
       setPassword("");
       toast({ tone: "success", text: "Signed in again. You can carry on where you left off." });
     } catch (err) {
-      setError(messageOf(err));
+      // A refused sign-in here means the password was wrong; the general wording for a refused
+      // request ("your session has ended") would only repeat what this dialog already says.
+      const wrongPassword = err instanceof ApiError && err.status === 401;
+      setError(wrongPassword ? "That password doesn't match. Try again." : messageOf(err));
+      setPassword("");
     } finally {
       setBusy(false);
     }
@@ -267,12 +271,13 @@ function SessionDialogs() {
 
 // ---------------------------------------------------------------- keyboard shortcuts
 function ShortcutsDialog({ open, onClose, enabled }: { open: boolean; onClose: () => void; enabled: boolean }) {
-  const rows: [string[], string][] = [
+  // Keys held together are joined with "+"; keys typed one after the other with "then".
+  const rows: [string[], string, string?][] = [
     [["/"], "Search"],
-    [["Ctrl", "K"], "Search (works while typing)"],
+    [["Ctrl", "K"], "Search (works while typing)", "+"],
     [["a"], "Open or close the assistant"],
-    ...NAV.map((n): [string[], string] => [["g", n.key], `Go to ${n.label}`]),
-    [["Ctrl", "S"], "Save the draft being edited"],
+    ...NAV.map((n): [string[], string, string] => [["g", n.key], `Go to ${n.label}`, "then"]),
+    [["Ctrl", "S"], "Save the draft being edited", "+"],
     [["Enter"], "Send a message to the assistant"],
     [["Esc"], "Close a dialog, menu or panel"],
     [["?"], "Show this list"],
@@ -284,10 +289,10 @@ function ShortcutsDialog({ open, onClose, enabled }: { open: boolean; onClose: (
       )}
       <table className="table table--compact shortcuts">
         <tbody>
-          {rows.map(([keys, what]) => (
+          {rows.map(([keys, what, join]) => (
             <tr key={what}>
               <th scope="row">{what}</th>
-              <td>{keys.map((k, i) => <span key={k}>{i ? <span className="muted"> then </span> : null}<kbd>{k}</kbd></span>)}</td>
+              <td>{keys.map((k, i) => <span key={k}>{i ? <span className="muted"> {join} </span> : null}<kbd>{k}</kbd></span>)}</td>
             </tr>
           ))}
         </tbody>
@@ -319,6 +324,10 @@ export function Shell() {
     if (!narrow) setNavOpen(false);
   }, [narrow]);
   const drawerOpen = narrow && navOpen;
+  // Below the docking width the assistant floats over the page, and on a phone it covers the top bar
+  // as well. Whatever it covers is inert, so focus never lands on something that cannot be seen.
+  const sheetOpen = useMedia(OVERLAY) && assistant.open && !onAssistantPage;
+  const fullScreen = narrow && sheetOpen;
 
   // On small screens the navigation is a drawer: opening it moves focus inside; closing it (Esc,
   // the close button, the scrim or choosing a page) hands focus back to the button that opened it.
@@ -399,7 +408,9 @@ export function Shell() {
 
   return (
     <div className={cx("shell", drawerOpen && "shell--nav-open", assistantVisible && !onAssistantPage && "shell--assistant")}>
-      <a className="skip" href={onAssistantPage ? "#assistant-input" : "#main"}>Skip to main content</a>
+      <a className="skip" href={onAssistantPage || sheetOpen ? "#assistant-input" : "#main"} inert={drawerOpen}>
+        {onAssistantPage || sheetOpen ? "Skip to the assistant" : "Skip to main content"}
+      </a>
 
       <nav className="side" aria-label="Main">
         <div className="side__brand">
@@ -430,7 +441,7 @@ export function Shell() {
       {drawerOpen ? <div className="shell__scrim" onClick={() => setNavOpen(false)} aria-hidden="true" /> : null}
 
       <div className="shell__body" inert={drawerOpen}>
-        <header className="top">
+        <header className="top" inert={fullScreen}>
           <IconButton ref={menuButton} className="top__menu" label="Open menu" icon="menu" aria-expanded={drawerOpen} onClick={() => setNavOpen(true)} />
           <GlobalSearch inputRef={searchRef} />
           <div className="top__end">
@@ -471,11 +482,12 @@ export function Shell() {
         </header>
 
         <div className="shell__content">
-          <main id="main" className="main" tabIndex={-1} hidden={onAssistantPage} inert={narrow && assistant.open && !onAssistantPage}>
+          <main id="main" className="main" tabIndex={-1} hidden={onAssistantPage} inert={sheetOpen}>
             <div className="main__inner">
               <Outlet />
             </div>
           </main>
+          {sheetOpen ? <div className="shell__scrim shell__scrim--sheet" onClick={() => assistant.setOpen(false)} aria-hidden="true" /> : null}
           <AssistantPanel mode={onAssistantPage ? "page" : "panel"} visible={assistantVisible} />
         </div>
       </div>

@@ -33,6 +33,18 @@ const FALLBACK: Record<number, string> = {
   503: "The service is temporarily unavailable. Try again shortly.",
 };
 
+// For these the wording never comes from the server: "not found" must read the same whether the
+// record does not exist or belongs to someone else, and the server's own text is written for logs.
+const PLAIN_ONLY = new Set([401, 403, 404]);
+
+/** Server messages are terse ("password must be at least 12 characters"); show them as sentences. */
+function sentence(text: unknown): string {
+  if (typeof text !== "string" || !text.trim()) return "";
+  const t = text.trim();
+  const s = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+}
+
 let csrfToken = "";
 let onUnauthorized: (() => void) | null = null;
 
@@ -86,8 +98,8 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (!res.ok) {
     const info = (data ?? {}) as { error?: string; code?: string; fields?: Record<string, string> };
     if (res.status === 401 && !opts.quiet401) onUnauthorized?.();
-    throw new ApiError(res.status, info.error || FALLBACK[res.status] || `Request failed (${res.status}).`,
-      info.code, info.fields);
+    const said = PLAIN_ONLY.has(res.status) ? "" : sentence(info.error);
+    throw new ApiError(res.status, said || FALLBACK[res.status] || `Request failed (${res.status}).`, info.code, info.fields);
   }
   return data as T;
 }

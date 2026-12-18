@@ -4,6 +4,7 @@
 import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { Shell } from "./components/Shell";
+import { returnPath } from "./lib/nav";
 import { AccountPage, AccountsPage } from "./pages/Accounts";
 import { AnalyticsPage } from "./pages/Analytics";
 import { BriefPage, BriefsPage } from "./pages/Briefs";
@@ -17,13 +18,6 @@ import { AssistantProvider } from "./store/assistant";
 import { SessionProvider, useSession } from "./store/session";
 import { SourceProvider } from "./store/source";
 import { ToastProvider } from "./store/toast";
-
-/** Where to go after signing in: only ever a path inside this app. */
-export function returnPath(state: unknown): string {
-  const from = (state as { from?: unknown } | null)?.from;
-  const ok = typeof from === "string" && from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login");
-  return ok ? from : "/";
-}
 
 function Protected() {
   const { status } = useSession();

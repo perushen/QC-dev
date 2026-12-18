@@ -5,6 +5,8 @@
   signs everyone out.
 - Repeated failures lock a username out for a while; every login, failure, lockout and logout is
   written to the audit log (never the password).
+- The server checks many sign-ins at once. Each attempt is counted before its password is checked,
+  so guesses sent at the same moment cannot share one slot in the lockout count.
 
 This is deliberately basic local authentication. A shared deployment should sit behind TLS and
 the firm's SSO; see README.
@@ -14,15 +16,17 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import secrets
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Iterator
 
 from .access import ROLES, User
 from .audit import AuditLog
 from .config import Config
+from .fileio import atomic_write_text, file_lock
 
 
 class AuthError(Exception):
@@ -51,20 +55,44 @@ class AuthService:
         self._sessions: dict[str, Session] = {}
         self._failures: dict[str, tuple[int, float]] = {}  # username -> (count, locked_until)
         self._password_failures: dict[str, tuple[int, float]] = {}  # same, for password changes
+        self._lock = threading.RLock()  # sessions, failure counts and the users file, within this process
 
     # ---------------- users ----------------
     def _load(self) -> dict[str, dict]:
-        p = self.cfg.users_path
-        return json.loads(p.read_text()) if p.exists() else {}
+        with self._lock:
+            try:
+                return json.loads(self.cfg.users_path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return {}
 
     def _save(self, users: dict[str, dict]) -> None:
-        p = self.cfg.users_path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(users, indent=2))
-        try:
-            os.chmod(p, 0o600)
-        except OSError:  # best effort (e.g. Windows)
-            pass
+        # One step, owner-only from the moment the file exists: no reader sees half a file, and
+        # the password hashes are never readable by other accounts on the machine.
+        atomic_write_text(self.cfg.users_path, json.dumps(users, indent=2), mode=0o600)
+
+    @contextmanager
+    def _changing_users(self) -> Iterator[None]:
+        """Read, change and save the users file as one step, in this process and across processes
+        (a password change in the browser while a user is added from a terminal)."""
+        lock_path = self.cfg.users_path.with_name(self.cfg.users_path.name + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, file_lock(lock_path):
+            yield
+
+    def _attempt(self, table: dict[str, tuple[int, float]], name: str, now: float) -> tuple[bool, bool]:
+        """Count one password attempt for `name`. Returns (blocked, this_attempt_locks).
+
+        The attempt is counted before the password is checked, and a correct password clears the
+        count afterwards. Checking first would let any number of guesses sent together each see
+        "no failures yet" and be counted as one."""
+        with self._lock:
+            count, locked_until = table.get(name, (0, 0.0))
+            if now < locked_until:
+                return True, False
+            count += 1
+            locks = count >= self.cfg.MAX_LOGIN_ATTEMPTS
+            table[name] = (0, now + self.cfg.LOGIN_LOCKOUT_SECONDS) if locks else (count, 0.0)
+            return False, locks
 
     @staticmethod
     def normalise(username: str) -> str:
@@ -96,56 +124,64 @@ class AuthService:
         Wrong guesses of the current password are limited exactly like sign-in attempts, so a
         borrowed session cannot be used to discover the password. On success every other session
         of this user ends; only the one that made the change (``keep_token``) stays signed in."""
-        name, users, now = self.normalise(username), self._load(), self._clock()
-        rec = users.get(name)
+        name, now = self.normalise(username), self._clock()
+        rec = self._load().get(name)
         logged = name if rec else "(unknown)"
-        count, locked_until = self._password_failures.get(name, (0, 0.0))
-        if now < locked_until:
+        blocked, locks = self._attempt(self._password_failures, name, now)
+        if blocked:
             self.audit.record("password_change_blocked", None, user=logged)
             raise LockedOut("too many failed attempts; try again later")
         if rec is None or not hmac.compare_digest(_hash(current, bytes.fromhex(rec["salt"]), rec["iterations"]), rec["hash"]):
-            count += 1
-            lock = now + self.cfg.LOGIN_LOCKOUT_SECONDS if count >= self.cfg.MAX_LOGIN_ATTEMPTS else 0.0
-            self._password_failures[name] = (0 if lock else count, lock)
-            self.audit.record("password_change_failed", None, user=logged, locked=bool(lock))
+            self.audit.record("password_change_failed", None, user=logged, locked=locks)
             raise AuthError("current password is incorrect")
-        self._password_failures.pop(name, None)
+        with self._lock:
+            self._password_failures.pop(name, None)
         self._check_password(new)
         if hmac.compare_digest(new.encode(), current.encode()):
             raise ValueError("the new password must be different from the current one")
         salt, n = secrets.token_bytes(16), self.cfg.PASSWORD_HASH_ITERATIONS
-        rec.update(salt=salt.hex(), hash=_hash(new, salt, n), iterations=n)
-        self._save(users)
-        others = [t for t, s in self._sessions.items() if s.username == name and t != keep_token]
-        for tok in others:
-            del self._sessions[tok]
+        hashed = _hash(new, salt, n)
+        with self._changing_users():
+            users = self._load()  # as it is now, not as it was before the slow hashing above
+            if name not in users:
+                raise AuthError("current password is incorrect")  # removed in the meantime
+            users[name].update(salt=salt.hex(), hash=hashed, iterations=n)
+            self._save(users)
+            others = [t for t, s in self._sessions.items() if s.username == name and t != keep_token]
+            for tok in others:
+                del self._sessions[tok]
         self.audit.record("password_changed", None, user=name, other_sessions_ended=len(others))
         return len(others)
 
     def add_user(self, username: str, password: str, role: str = "rm", display_name: str = "") -> str:
-        name, users = self.normalise(username), self._load()
+        name = self.normalise(username)
         if role not in ROLES:
             raise ValueError(f"role must be one of: {', '.join(ROLES)}")
         if not name or any(c.isspace() for c in name):
             raise ValueError("username must be non-empty and contain no spaces")
-        if name in users:
-            raise ValueError(f"user '{name}' already exists")
         self._check_password(password)
         salt, n = secrets.token_bytes(16), self.cfg.PASSWORD_HASH_ITERATIONS
-        users[name] = {"salt": salt.hex(), "hash": _hash(password, salt, n), "iterations": n,
-                       "role": role, "name": display_name.strip()}
-        self._save(users)
+        hashed = _hash(password, salt, n)
+        with self._changing_users():
+            users = self._load()
+            if name in users:
+                raise ValueError(f"user '{name}' already exists")
+            users[name] = {"salt": salt.hex(), "hash": hashed, "iterations": n,
+                           "role": role, "name": display_name.strip()}
+            self._save(users)
         self.audit.record("user_added", None, user=name, role=role)
         return name
 
     def remove_user(self, username: str) -> bool:
-        name, users = self.normalise(username), self._load()
-        if name not in users:
-            return False
-        del users[name]
-        self._save(users)
-        for tok in [t for t, s in self._sessions.items() if s.username == name]:
-            del self._sessions[tok]
+        name = self.normalise(username)
+        with self._changing_users():
+            users = self._load()
+            if name not in users:
+                return False
+            del users[name]
+            self._save(users)
+            for tok in [t for t, s in self._sessions.items() if s.username == name]:
+                del self._sessions[tok]
         self.audit.record("user_removed", None, user=name)
         return True
 
@@ -158,8 +194,8 @@ class AuthService:
         name, now = self.normalise(username), self._clock()
         users = self._load()
         logged = name if name in users else "(unknown)"  # never log free text typed into the username box
-        count, locked_until = self._failures.get(name, (0, 0.0))
-        if now < locked_until:
+        blocked, locks = self._attempt(self._failures, name, now)
+        if blocked:
             self.audit.record("auth_login_blocked", None, user=logged)
             raise LockedOut("too many failed attempts; try again later")
         rec = users.get(name)
@@ -168,37 +204,39 @@ class AuthService:
         iterations = rec["iterations"] if rec else self.cfg.PASSWORD_HASH_ITERATIONS
         ok = hmac.compare_digest(_hash(password, salt, iterations), rec["hash"] if rec else "") and rec is not None
         if not ok:
-            count += 1
-            lock = now + self.cfg.LOGIN_LOCKOUT_SECONDS if count >= self.cfg.MAX_LOGIN_ATTEMPTS else 0.0
-            self._failures[name] = (0 if lock else count, lock)
-            self.audit.record("auth_login_failed", None, user=logged, locked=bool(lock))
+            self.audit.record("auth_login_failed", None, user=logged, locked=locks)
             raise AuthError("wrong username or password")
-        self._failures.pop(name, None)
         s = Session(secrets.token_urlsafe(32), name, secrets.token_urlsafe(32),
                     now + self.cfg.SESSION_TTL_MINUTES * 60)
-        self._sessions[s.token] = s
+        with self._lock:
+            self._failures.pop(name, None)
+            self._sessions[s.token] = s
         self.audit.record("auth_login_success", None, user=name)
         return s
 
     def session(self, token: str | None) -> Session | None:
-        s = self._sessions.get(token or "")
-        if s and self._clock() >= s.expires:
-            del self._sessions[s.token]
-            self.audit.record("auth_session_expired", None, user=s.username)
-            return None
-        return s
+        with self._lock:
+            s = self._sessions.get(token or "")
+            if s is None or self._clock() < s.expires:
+                return s
+            del self._sessions[s.token]  # several calls can arrive with the same expired token: one removes it
+        self.audit.record("auth_session_expired", None, user=s.username)
+        return None
 
     def refresh(self, token: str | None) -> Session | None:
         """Extend a still-valid session by a full lifetime (the user chose to stay signed in)."""
-        s = self.session(token)
-        if s is None:
-            return None
-        s = Session(s.token, s.username, s.csrf, self._clock() + self.cfg.SESSION_TTL_MINUTES * 60)
-        self._sessions[s.token] = s
+        with self._lock:
+            s = self.session(token)
+            if s is None:
+                return None
+            s = Session(s.token, s.username, s.csrf, self._clock() + self.cfg.SESSION_TTL_MINUTES * 60)
+            self._sessions[s.token] = s
         self.audit.record("auth_session_refreshed", None, user=s.username)
         return s
 
     def logout(self, token: str | None) -> None:
-        s = self._sessions.pop(token or "", None)
+        with self._lock:
+            s = self._sessions.pop(token or "", None)
         if s:
             self.audit.record("auth_logout", None, user=s.username)
+

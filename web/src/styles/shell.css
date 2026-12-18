@@ -394,7 +394,7 @@
   min-width: 0;
 }
 
-.assistant__titles h2 {
+.assistant__titles :is(h1, h2) {
   margin: 0;
   font-size: 0.9375rem;
   font-weight: 650;
@@ -853,6 +853,15 @@ del {
     width: min(var(--panel-w), 100vw);
     height: auto;
     box-shadow: var(--shadow-pop);
+  }
+
+  /* The page under the floating assistant is set aside (inert) and dimmed; a click on it closes the panel. */
+  .shell__scrim--sheet {
+    position: fixed;
+    inset: var(--top-h) 0 0 0;
+    z-index: 24;
+    display: block;
+    background: color-mix(in srgb, var(--scrim) 45%, transparent);
   }
 }
 

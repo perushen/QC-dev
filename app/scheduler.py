@@ -9,6 +9,7 @@ as a new one. Run it one-shot from cron, or with `--watch`.
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 from datetime import timedelta, timezone, tzinfo
@@ -43,19 +44,24 @@ class ScheduleState:
     def __init__(self, cfg: Config) -> None:
         Path(cfg.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(cfg.db_path, check_same_thread=False)
-        self._db.execute(
-            "CREATE TABLE IF NOT EXISTS scheduled_runs (account_id TEXT, meeting_at TEXT, stage TEXT, "
-            "run_id TEXT, ran_at TEXT, PRIMARY KEY (account_id, meeting_at, stage))")
-        self._db.commit()
+        self._lock = threading.Lock()  # one statement at a time on the shared connection
+        with self._lock:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS scheduled_runs (account_id TEXT, meeting_at TEXT, stage TEXT, "
+                "run_id TEXT, ran_at TEXT, PRIMARY KEY (account_id, meeting_at, stage))")
+            self._db.commit()
 
     def done(self, account_id: str, meeting_at: str, stage: str) -> bool:
-        return self._db.execute("SELECT 1 FROM scheduled_runs WHERE account_id=? AND meeting_at=? AND stage=?",
-                                (account_id, meeting_at, stage)).fetchone() is not None
+        with self._lock:
+            return bool(self._db.execute(
+                "SELECT 1 FROM scheduled_runs WHERE account_id=? AND meeting_at=? AND stage=?",
+                (account_id, meeting_at, stage)).fetchall())
 
     def mark(self, account_id: str, meeting_at: str, stage: str, run_id: str, ran_at: str) -> None:
-        self._db.execute("INSERT OR REPLACE INTO scheduled_runs VALUES (?,?,?,?,?)",
-                         (account_id, meeting_at, stage, run_id, ran_at))
-        self._db.commit()
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO scheduled_runs VALUES (?,?,?,?,?)",
+                             (account_id, meeting_at, stage, run_id, ran_at))
+            self._db.commit()
 
 
 def due_meetings(crm, cfg: Config, state: ScheduleState | None = None, force: bool = False) -> list[DueMeeting]:

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ApiError, messageOf, post } from "../api";
+import { refusalText } from "../lib/draftState";
 import { cx, fmtTime } from "../lib/format";
 import { prime, useQuery } from "../lib/query";
 import { invalidateWork, routeContext, useAssistant } from "../store/assistant";
@@ -49,8 +50,12 @@ function ProposalView({ block }: { block: ProposalBlock }) {
         });
       }
     } catch (err) {
-      toast({ tone: "error", text: messageOf(err) });
-      assistant.reload(); // the suggestion may have gone out of date; show its real state
+      const outOfDate = err instanceof ApiError && err.status === 409;
+      toast({
+        tone: "error",
+        text: outOfDate ? "That suggestion is out of date, so nothing was changed. Ask again for a fresh rewrite." : messageOf(err),
+      });
+      assistant.reload(); // show the suggestion's real state
     } finally {
       setBusy(null);
     }
@@ -132,7 +137,9 @@ function ProposalView({ block }: { block: ProposalBlock }) {
 }
 
 // ---------------------------------------------------------------- a decision the user must make
-const DRAFT_ACTION: Record<Exclude<ConfirmAction, "generate_brief">, { path: string; needs: Draft["status"]; done: string; danger?: boolean }> = {
+const DRAFT_ACTION: Record<Exclude<ConfirmAction, "generate_brief">, {
+  path: "approve" | "reject" | "release"; needs: Draft["status"]; done: string; danger?: boolean;
+}> = {
   approve_draft: { path: "approve", needs: "PENDING_REVIEW", done: "Approved. Nothing has been sent." },
   reject_draft: { path: "reject", needs: "PENDING_REVIEW", done: "Draft rejected.", danger: true },
   release_draft: { path: "release", needs: "APPROVED", done: "Released to the local outbox." },
@@ -156,8 +163,13 @@ function DraftDecision({ block, draft, reload }: { block: ConfirmBlock; draft: D
       invalidateWork();
       toast({ tone: "success", text: spec.done });
     } catch (err) {
-      setError(messageOf(err));
-      if (err instanceof ApiError && err.status === 409) reload();
+      if (err instanceof ApiError && err.status === 409) {
+        // The record moved on since this card was drawn: show it as it is now, and say so.
+        setError(`${refusalText(err.code, spec.path)} Nothing was changed. The draft as it stands now is shown here: read it before deciding.`);
+        reload();
+      } else {
+        setError(messageOf(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -426,9 +438,14 @@ export function AssistantPanel({ mode, visible }: { mode: "panel" | "page"; visi
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit(text);
-    } else if (e.key === "Escape" && mode === "panel") {
-      a.setOpen(false);
     }
+  };
+  // Esc closes the side panel from anywhere inside it, not only from the message box. A menu opened
+  // from the panel takes the key first (it stops it there); so does a dialog, checked for here.
+  const onPanelKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape" || mode !== "panel" || e.nativeEvent.isComposing) return;
+    if ((e.target as HTMLElement).closest("dialog")) return;
+    a.setOpen(false);
   };
 
   const clear = async () => {
@@ -446,6 +463,8 @@ export function AssistantPanel({ mode, visible }: { mode: "panel" | "page"; visi
 
   const lastAssistant = [...a.messages].reverse().find((m) => m.role === "assistant");
   const prompts = contextPrompts(ctx);
+  // On its own page the assistant is the page, so its title is the page's main heading.
+  const Title = mode === "page" ? "h1" : "h2";
 
   return (
     // One element for both modes (so its state survives switching): a side panel is complementary
@@ -456,11 +475,12 @@ export function AssistantPanel({ mode, visible }: { mode: "panel" | "page"; visi
       aria-label="Assistant"
       hidden={!visible}
       data-testid="assistant"
+      onKeyDown={onPanelKeyDown}
     >
       <header className="assistant__head">
         <span className="assistant__mark" aria-hidden="true"><Icon name="sparkle" size={17} /></span>
         <div className="assistant__titles">
-          <h2>Assistant</h2>
+          <Title>Assistant</Title>
           <p>{me.assistant.model_calls ? "Claude, grounded in your sources" : "Built-in mode · no model calls"}</p>
         </div>
         <Menu
@@ -526,7 +546,7 @@ export function AssistantPanel({ mode, visible }: { mode: "panel" | "page"; visi
             className="composer__input"
             rows={Math.min(5, Math.max(1, text.split("\n").length))}
             maxLength={2000}
-            placeholder="Ask about an account, a draft or your priorities"
+            placeholder="Ask about an account or a draft"
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}

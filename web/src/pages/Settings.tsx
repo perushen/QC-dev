@@ -316,7 +316,7 @@ function Body({ data }: { data: SettingsData }) {
             ["Signed in as", `${me.name} (${me.username})`],
             ["Role", me.role === "admin" ? "Administrator: can see every account, the people list and the audit log" : "Relationship manager: can see only the accounts you own or cover"],
             ["Session length", `${plural(Math.round(data.policy.session_minutes / 60), "hour")}, then you are asked to sign in again. You are warned shortly before.`],
-            ["Time zone", `${data.policy.timezone}, used for meeting times and scheduled runs`],
+            ["Time zone", `${data.policy.timezone} for dates in generated text and for scheduled runs. Times on screen follow this device's clock.`],
             ["Audit", "Every sign-in, data request, assistant question, edit, approval and release is recorded with your sign-in name."],
           ]}
         />

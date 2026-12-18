@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 export const NARROW = "(max-width: 719px)"; // must match the drawer breakpoint in shell.css
+export const OVERLAY = "(max-width: 1279px)"; // below this the assistant floats over the page (shell.css)
 
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(

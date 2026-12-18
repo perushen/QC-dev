@@ -24,7 +24,7 @@ from ..triggers import Context
 from ..userstate import UserState
 from ..workspace import Workspace
 from . import explain
-from .intents import INTENTS, TONES, Intent, _EDIT_VERBS, route, unresolved_name
+from .intents import INTENTS, TONES, Intent, _EDIT_VERBS, best_described, route, unresolved_name
 from .providers import AssistantProvider, Unsupported
 from .rewrite import apply_tone, lint, word_diff
 
@@ -443,10 +443,16 @@ class AssistantService:
         chosen = next((r for r in recs if r["key"] == t.ui.get("rec_key")), None)
         if chosen is None:
             ctx = self._account(t, intent)
-            if ctx is None and t.unresolved:
-                return self._no_account(t, "an explanation", "Why is {} flagged?")
             pool = [r for r in recs if ctx is None or r["account_id"] == ctx.account.id]
             pool = [r for r in pool if r["state"] == "active"] or pool
+            # The question may describe a recommendation rather than name an account
+            # ("why is the proposal follow-up recommended?"). Only the user's own are searched.
+            described = best_described(t.message, {r["key"]: f"{r['title']} {r['urgency_reason']}" for r in pool},
+                                       ignore=[c.account.name for c in ws.contexts()])
+            chosen = next((r for r in pool if r["key"] == described), None)
+        if chosen is None:
+            if ctx is None and t.unresolved:
+                return self._no_account(t, "an explanation", "Why is {} flagged?")
             if not pool:
                 where = f" for {ctx.account.name}" if ctx else ""
                 return Reply(f"Nothing is currently recommended{where}, so there is nothing to explain.",

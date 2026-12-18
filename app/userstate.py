@@ -41,7 +41,8 @@ class UserState:
 
     def _one(self, sql: str, args: tuple):
         with self._lock:
-            return self._db.execute(sql, args).fetchone()
+            rows = self._db.execute(sql, args).fetchall()
+        return rows[0] if rows else None
 
     def _write(self, sql: str, args: tuple) -> None:
         with self._lock:

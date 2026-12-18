@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Iterable
 
 INTENTS = ("help", "priorities", "meetings", "overdue", "tasks", "drafts", "stale", "accounts",
            "summarize_account", "timeline", "gaps", "brief", "investigate", "show_draft", "rewrite_draft",
@@ -41,7 +42,12 @@ _DRAFT_ID = re.compile(r"\bdrf_[0-9a-f]{6,}\b")
 
 # Ordered: the first rule that matches wins.
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple((name, re.compile(rx, re.I)) for name, rx in (
-    ("send", r"^(please )?send\b|\b(can|could|will) you send\b|\bsend (it|this|that|the (draft|email|follow-?up|message))\b|\bemail (it|this) to\b"),
+    # Asking for something to be sent, however it is put ("send it", "email the client", "can you
+    # forward this to Sarah"), gets the same plain answer: nothing is ever sent from here.
+    ("send", r"^(please )?(send|e-?mail|mail|forward)\s+\S"
+             r"|\b(can|could|will|would) you (please )?(send|e-?mail|mail|forward)\b"
+             r"|\bsend (it|this|that|them|an?|the (draft|email|follow-?up|message|reminder|reply))\b"
+             r"|\b(e-?mail|mail|forward) (it|this|that|them) (to|on|over)\b"),
     ("approve_draft", r"\bapprov(e|al)\b|\bsign[- ]?off\b"),
     ("reject_draft", r"\breject\b|\bdiscard the draft\b|\bbin (it|the draft)\b"),
     ("release_draft", r"\brelease\b|\boutbox\b"),
@@ -49,7 +55,7 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple((name, re.compile(rx, re
     ("timeline", r"\btimeline\b|\bhistory\b|\bwhat happened\b|\bchronolog|\b(recent|latest) activity\b"),
     ("gaps", r"\bgaps?\b|\bmissing\b|\b(don'?t|do not) (we )?know\b|\bunknowns?\b|\bincomplete\b"),
     ("show_draft", r"\b(show|open|see|view|read|pull up|display)\b.*\b(draft|follow-?up|email|reminder)\b(?!s)|\bthe draft for\b"),
-    ("drafts", r"\bdrafts\b|\b(needs?|waiting for|awaiting|to) (my )?review\b|\bpending (emails|follow-?ups)\b"),
+    ("drafts", r"\bdrafts\b|\b(needs?|waiting for|awaiting|pending|to) (my )?review\b|\bpending (emails|follow-?ups)\b"),
     ("brief", r"\b(show|open|see|read|generate|create|build|refresh|the|a|my) brief\b|\bbrief for\b|\bprep(are)? (me )?for\b|\btalking points\b"),
     ("summarize_account", r"\bsummar|\boverview\b|\btell me about\b|\bwhat do we know\b|\b(latest|update) on\b|\bbrief me\b|\bcatch me up\b|\bwhere are we with\b|\bstatus of\b|\bhow are things with\b"),
     ("meetings", r"\bmeetings?\b|\bcalendar\b|\bagenda\b|\bwho am i (seeing|meeting)\b"),
@@ -104,6 +110,26 @@ friday saturday sunday january february march april may june july august septemb
 for with about from into onto over under than then also just only very much many per via not but can could
 would should will shall want need like get got see say tell give make made let
 """.split())
+
+
+def _words(text: str) -> set[str]:
+    return {w.removesuffix("'s") for w in re.findall(r"[a-z][a-z'-]{2,}", text.lower().replace("’", "'"))}
+
+
+def best_described(message: str, candidates: dict[str, str], ignore: Iterable[str] = ()) -> str | None:
+    """Key of the one candidate the message describes, judged by the distinctive words they share.
+
+    "Why is the proposal follow-up recommended?" names no account, but "proposal" appears in exactly
+    one recommendation's title. Everyday words, and the words in `ignore` (account names, which
+    many candidates share), do not count. None when nothing fits or two candidates fit equally well:
+    guessing between them would explain the wrong thing with confidence."""
+    words = _words(message) - _GENERIC - {w for text in ignore for w in _words(text)}
+    if not words:
+        return None
+    scores = sorted(((len(words & _words(text)), key) for key, text in candidates.items()), reverse=True)
+    if scores and scores[0][0] > 0 and (len(scores) == 1 or scores[0][0] > scores[1][0]):
+        return scores[0][1]
+    return None
 
 
 def unresolved_name(message: str) -> str | None:

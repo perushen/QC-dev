@@ -43,6 +43,24 @@ def test_rules_route_everyday_phrasing(message, intent):
     assert route(message).name == intent
 
 
+@pytest.mark.parametrize("message", [
+    "send it", "Send the follow-up email to Sarah now", "please send this", "Email the client for me",
+    "email Sarah the proposal", "can you email it to her", "could you please forward this to David",
+    "forward it to the client", "mail that to Sarah", "I want to send the draft today", "let's send an email to Sarah",
+])
+def test_every_way_of_asking_to_send_gets_the_same_refusal(message):
+    assert route(message).name == "send"
+
+
+@pytest.mark.parametrize("message, intent", [
+    ("shorten the email", "rewrite_draft"), ("make the email friendlier", "rewrite_draft"),
+    ("show the follow-up email", "show_draft"), ("which emails are pending review?", "drafts"),
+    ("emails waiting for my review", "drafts"), ("who haven't I emailed back?", "unknown"),
+])
+def test_mentioning_email_is_not_asking_to_send(message, intent):
+    assert route(message).name == intent
+
+
 def test_tone_and_free_text_instructions_are_told_apart():
     assert (route("make it more formal").tone, route("make it more formal").instruction) == ("formal", None)
     assert route("friendlier please").tone == "friendly" and route("tighten it up").tone == "concise"
@@ -71,6 +89,20 @@ def test_priorities_then_investigation_with_evidence(web):
     steps = blocks(views, "recommendation")[0]["reasoning"]
     assert "3 or more times" in steps[0]["text"] and "viewed 4 times" in steps[2]["text"]
     assert [c["id"] for c in steps[2]["citations"]] == ["ev_501", "ev_502", "ev_503", "ev_504"]
+
+
+def test_a_question_can_describe_a_recommendation_without_naming_the_account(web):
+    api = web.login()
+    key = lambda r: [b["rec"]["key"] for b in blocks(r, "recommendation")]
+    assert key(api.ask("Why is the proposal follow-up recommended?")) == ["views:doc_201"]
+    assert key(api.ask("Why is the decision-maker item on my list?")) == ["gap:acc_002:decision_maker"]
+    assert key(api.ask("Why is Meridian flagged?")) == ["overdue:ai_401"]  # a named account: its top item
+    # Two recommendations mention a missing reply. Guessing between them is worse than asking.
+    unsure = api.ask("Why is the reply one recommended?")
+    assert key(unsure) == [] and "couldn't find" in unsure["text"]
+    # Only the asker's own recommendations are searched: another user's account never surfaces this way.
+    other = web.login(SECOND).ask("Why is the proposal follow-up recommended?")
+    assert key(other) == [] and not any(word in json.dumps(other) for word in ("Meridian", "acc_001", "doc_201"))
 
 
 def test_account_summary_is_built_from_cited_sources(web):
