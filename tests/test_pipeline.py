@@ -57,7 +57,7 @@ def test_market_notes_are_cited_recent_only_and_gaps_flagged(env):
     assert not any("market notes" in g for g in meridian.open_gaps)
     assert "## Market & company notes" in meridian.to_markdown()
     assert by_acct["acc_003"].market_context == []  # only note is older than MARKET_NOTE_DAYS
-    assert any("most recent is dated 2026-06-15" in g for g in by_acct["acc_003"].open_gaps)
+    assert any("most recent is dated 15 Jun 2026" in g for g in by_acct["acc_003"].open_gaps)
     assert "No external company/market notes found for this account." in by_acct["acc_002"].open_gaps
 
 
@@ -185,24 +185,68 @@ def test_source_has_no_outbound_network_or_smtp():
 
 
 # optional LLM path (stub client) ----------------------------------------------------------------
+def _stub_client(seen, reply=None, stop_reason="end_turn"):
+    def create(**kw):
+        seen.append(kw)
+        schema = kw["output_config"]["format"]["schema"]
+        if reply is not None:
+            out = reply
+        elif "summary" in schema.get("properties", {}):
+            out = {s: [] for s in Brief.SECTIONS}; out["open_gaps"] = ["x"]
+            out["summary"] = [{"text": "grounded", "citations": ["acc_001"]}, {"text": "invented", "citations": ["nope"]}]
+        else:
+            out = {"subject": "Hello", "body": "Hi [EMAIL_1]"}
+        return SimpleNamespace(stop_reason=stop_reason, model=kw["model"], stop_details=None,
+                               content=[SimpleNamespace(type="thinking", thinking=""),
+                                        SimpleNamespace(type="text", text=json.dumps(out))])
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)),
+                           messages=SimpleNamespace(create=create))
+
+
 def test_llm_path_masks_input_and_enforces_citations(env):
     cfg, orch, store, audit, _ = env
-    seen = {}
-
-    class Stub:
-        class messages:
-            @staticmethod
-            def create(**kw):
-                seen["payload"] = json.dumps(kw["messages"])
-                if kw["tool_choice"]["name"] == "submit_brief":
-                    inp = {s: [] for s in Brief.SECTIONS}; inp["open_gaps"] = ["x"]
-                    inp["summary"] = [{"text": "grounded", "citations": ["acc_001"]}, {"text": "invented", "citations": ["nope"]}]
-                else:
-                    inp = {"subject": "Hello", "body": "Hi [EMAIL_1]"}
-                return SimpleNamespace(content=[SimpleNamespace(type="tool_use", name=kw["tool_choice"]["name"], input=inp)])
-
-    orch.llm = ClaudeSynthesizer(cfg, client=Stub)
+    seen = []
+    orch.llm = ClaudeSynthesizer(cfg, client=_stub_client(seen), audit=audit)
     res = orch.run(["acc_001"])
-    assert "meridianpension.test" not in seen["payload"] and "GB29NWBK" not in seen["payload"]
+    sent = json.dumps([kw["messages"] for kw in seen])
+    assert "meridianpension.test" not in sent and "GB29NWBK" not in sent and "555 0142" not in sent
     assert [c.text for c in res.briefs[0].summary] == ["grounded"]
     assert any("Dropped" in g for g in res.briefs[0].open_gaps)
+    email = next(d for d in res.drafts if d.kind is DraftKind.EMAIL_FOLLOWUP)
+    assert "[EMAIL_1]" not in email.body and email.body.endswith(".test")  # placeholders are restored only locally
+
+
+def test_llm_requests_use_structured_output_and_refusal_fallbacks(env):
+    cfg, orch, _, audit, _ = env
+    seen = []
+    orch.llm = ClaudeSynthesizer(cfg, client=_stub_client(seen), audit=audit)
+    orch.run(["acc_001"])
+    for kw in seen:
+        assert kw["model"] == cfg.MODEL == "claude-opus-5-5" and kw["max_tokens"] == cfg.MAX_TOKENS
+        assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["fallbacks"] == "default"
+        fmt = kw["output_config"]["format"]
+        assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
+        assert kw["output_config"]["effort"] == cfg.MODEL_EFFORT
+        assert not {"tool_choice", "tools", "thinking", "temperature"} & set(kw)  # all rejected or unneeded on this model
+    calls = [e for e in audit.read() if e["event"] == "model_call"]
+    assert [c["purpose"] for c in calls] == ["brief", "draft_email"]
+    assert all(c["input_sha256"] and "messages" not in c and c["masked"] for c in calls)  # digests, not content
+
+
+def test_llm_refusal_or_truncation_is_an_error_not_a_brief(env):
+    from app.llm import ModelRefused, ModelUnavailable
+    cfg, orch, _, audit, _ = env
+    for stop, error in (("refusal", ModelRefused), ("max_tokens", ModelUnavailable)):
+        orch.llm = ClaudeSynthesizer(cfg, client=_stub_client([], stop_reason=stop), audit=audit)
+        with pytest.raises(error):
+            orch.run(["acc_001"])
+    assert not (cfg.briefs_dir / "acc_001.json").exists()
+
+
+def test_llm_fallbacks_can_be_switched_off(env):
+    cfg, orch, _, audit, _ = env
+    seen = []
+    off = replace(cfg, MODEL_REFUSAL_FALLBACKS=False)
+    ClaudeSynthesizer(off, client=_stub_client(seen)).claude.structured(
+        purpose="t", system="s", payload={"note": "call +27 21 555 0142"}, schema={"type": "object"})
+    assert "fallbacks" not in seen[0] and "betas" not in seen[0] and "555 0142" not in seen[0]["messages"][0]["content"]

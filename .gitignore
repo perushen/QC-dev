@@ -1,3 +1,13 @@
 data/
 __pycache__/
 .pytest_cache/
+*.pyc
+.venv/
+
+# web/ is the interface source; its compiled output (app/web/dist) IS committed so that
+# running the app needs Python only.
+web/node_modules/
+web/test-results/
+web/playwright-report/
+web/.vite/
+web/*.tsbuildinfo

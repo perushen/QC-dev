@@ -1,7 +1,7 @@
 """Deterministic orchestrator: gather_context -> synthesize_brief -> evaluate_triggers -> generate_drafts.
 
 The step order is fixed in code (not chosen by a model). A model, when enabled, only fills the
-synthesis/drafting steps via forced tool calls and is still bound by citation enforcement.
+synthesis/drafting steps via schema-constrained output and is still bound by citation enforcement.
 """
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ class Orchestrator:
             reasons = [h.detail for h in email_hits]
             overdue = [i for i in ctx.items if i.status == "open"
                        and synthesis.datetime_due_passed(i.due, self.cfg.now())]
-            owed = [f"Outstanding item on our side: '{i.description}' (due {i.due})." for i in overdue]
+            owed = [f"Outstanding item on our side: '{i.description}' (due {self.cfg.day(i.due)})." for i in overdue]
             if self.llm:
                 subject, body = self.llm.draft_email(ctx, masker, reasons)
                 self.audit.record("redaction", run_id, account_id=a.id, stage="pre_model_call", counts=masker.stats())
@@ -109,7 +109,7 @@ class Orchestrator:
                 "", DraftKind.EMAIL_FOLLOWUP, a.id, f"email:{primary.key}", primary.type.value,
                 contact.email if contact else "", subject, body, cites, rationale=" ".join(reasons + owed)))
             if d: out.append(d)
-            due = (self.cfg.now() + timedelta(days=2)).date().isoformat()
+            due = self.cfg.day((self.cfg.now() + timedelta(days=2)).isoformat())
             r = self.store.create(run_id, Draft(
                 "", DraftKind.TASK_REMINDER, a.id, f"reminder:{primary.key}", primary.type.value, owner,
                 f"Follow up with {a.name} by {due}",
@@ -155,7 +155,7 @@ class Orchestrator:
         run_id = f"run-{self.cfg.now():%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
         res = RunResult(run_id)
         ids = account_ids or [a.id for a in self.crm.list_accounts()]
-        self.audit.record("run_started", run_id, accounts=ids, llm=bool(self.llm))
+        self.audit.record("run_started", run_id, accounts=ids, llm=bool(self.llm), as_of=self.cfg.now().isoformat())
         for aid in ids:
             tools = ToolRegistry(self.cfg, self.audit, run_id, *self.connectors_tuple())
             ctx = self.gather_context(run_id, aid, tools)

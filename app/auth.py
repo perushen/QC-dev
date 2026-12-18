@@ -1,4 +1,4 @@
-"""Local username/password login for the review UI (stdlib only).
+"""Local username/password login for the web app (stdlib only).
 
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes in `Config.users_path` (never plaintext).
 - Sessions are random tokens held in server memory with a fixed lifetime; restarting the server
@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
+from .access import ROLES, User
 from .audit import AuditLog
 from .config import Config
 
@@ -49,6 +50,7 @@ class AuthService:
         self.cfg, self.audit, self._clock = cfg, audit, clock
         self._sessions: dict[str, Session] = {}
         self._failures: dict[str, tuple[int, float]] = {}  # username -> (count, locked_until)
+        self._password_failures: dict[str, tuple[int, float]] = {}  # same, for password changes
 
     # ---------------- users ----------------
     def _load(self) -> dict[str, dict]:
@@ -74,18 +76,66 @@ class AuthService:
     def has_users(self) -> bool:
         return bool(self._load())
 
-    def add_user(self, username: str, password: str) -> str:
+    def get_user(self, username: str) -> User | None:
+        rec = self._load().get(self.normalise(username))
+        if rec is None:
+            return None
+        name = self.normalise(username)
+        return User(name, rec.get("role", "rm"), rec.get("name") or name.split("@")[0].replace(".", " ").title())
+
+    def users(self) -> list[User]:
+        return [u for u in (self.get_user(n) for n in self.list_users()) if u]
+
+    def _check_password(self, password: str) -> None:
+        if len(password) < self.cfg.MIN_PASSWORD_LENGTH:
+            raise ValueError(f"password must be at least {self.cfg.MIN_PASSWORD_LENGTH} characters")
+
+    def change_password(self, username: str, current: str, new: str, keep_token: str | None = None) -> int:
+        """Change a password and return how many of the user's other sessions were ended.
+
+        Wrong guesses of the current password are limited exactly like sign-in attempts, so a
+        borrowed session cannot be used to discover the password. On success every other session
+        of this user ends; only the one that made the change (``keep_token``) stays signed in."""
+        name, users, now = self.normalise(username), self._load(), self._clock()
+        rec = users.get(name)
+        logged = name if rec else "(unknown)"
+        count, locked_until = self._password_failures.get(name, (0, 0.0))
+        if now < locked_until:
+            self.audit.record("password_change_blocked", None, user=logged)
+            raise LockedOut("too many failed attempts; try again later")
+        if rec is None or not hmac.compare_digest(_hash(current, bytes.fromhex(rec["salt"]), rec["iterations"]), rec["hash"]):
+            count += 1
+            lock = now + self.cfg.LOGIN_LOCKOUT_SECONDS if count >= self.cfg.MAX_LOGIN_ATTEMPTS else 0.0
+            self._password_failures[name] = (0 if lock else count, lock)
+            self.audit.record("password_change_failed", None, user=logged, locked=bool(lock))
+            raise AuthError("current password is incorrect")
+        self._password_failures.pop(name, None)
+        self._check_password(new)
+        if hmac.compare_digest(new.encode(), current.encode()):
+            raise ValueError("the new password must be different from the current one")
+        salt, n = secrets.token_bytes(16), self.cfg.PASSWORD_HASH_ITERATIONS
+        rec.update(salt=salt.hex(), hash=_hash(new, salt, n), iterations=n)
+        self._save(users)
+        others = [t for t, s in self._sessions.items() if s.username == name and t != keep_token]
+        for tok in others:
+            del self._sessions[tok]
+        self.audit.record("password_changed", None, user=name, other_sessions_ended=len(others))
+        return len(others)
+
+    def add_user(self, username: str, password: str, role: str = "rm", display_name: str = "") -> str:
         name, users = self.normalise(username), self._load()
+        if role not in ROLES:
+            raise ValueError(f"role must be one of: {', '.join(ROLES)}")
         if not name or any(c.isspace() for c in name):
             raise ValueError("username must be non-empty and contain no spaces")
         if name in users:
             raise ValueError(f"user '{name}' already exists")
-        if len(password) < self.cfg.MIN_PASSWORD_LENGTH:
-            raise ValueError(f"password must be at least {self.cfg.MIN_PASSWORD_LENGTH} characters")
+        self._check_password(password)
         salt, n = secrets.token_bytes(16), self.cfg.PASSWORD_HASH_ITERATIONS
-        users[name] = {"salt": salt.hex(), "hash": _hash(password, salt, n), "iterations": n}
+        users[name] = {"salt": salt.hex(), "hash": _hash(password, salt, n), "iterations": n,
+                       "role": role, "name": display_name.strip()}
         self._save(users)
-        self.audit.record("user_added", None, user=name)
+        self.audit.record("user_added", None, user=name, role=role)
         return name
 
     def remove_user(self, username: str) -> bool:
@@ -100,6 +150,10 @@ class AuthService:
         return True
 
     # ---------------- login / sessions ----------------
+    def now(self) -> float:
+        """The clock sessions are measured against (so clients can show time remaining)."""
+        return self._clock()
+
     def login(self, username: str, password: str) -> Session:
         name, now = self.normalise(username), self._clock()
         users = self._load()
@@ -132,6 +186,16 @@ class AuthService:
             del self._sessions[s.token]
             self.audit.record("auth_session_expired", None, user=s.username)
             return None
+        return s
+
+    def refresh(self, token: str | None) -> Session | None:
+        """Extend a still-valid session by a full lifetime (the user chose to stay signed in)."""
+        s = self.session(token)
+        if s is None:
+            return None
+        s = Session(s.token, s.username, s.csrf, self._clock() + self.cfg.SESSION_TTL_MINUTES * 60)
+        self._sessions[s.token] = s
+        self.audit.record("auth_session_refreshed", None, user=s.username)
         return s
 
     def logout(self, token: str | None) -> None:

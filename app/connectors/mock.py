@@ -19,7 +19,8 @@ class MockCrm(ReadOnlySource):
         d = _load(path)
         self._accounts = {
             a["id"]: Account(**{**a, "contacts": tuple(Contact(**c) for c in a["contacts"]),
-                                "notes": tuple(a.get("notes", []))})
+                                "notes": tuple(a.get("notes", [])),
+                                "coverage": tuple(a.get("coverage", []))})
             for a in d["accounts"]
         }
         self._deals = [Deal(**x) for x in d["deals"]]

@@ -39,7 +39,7 @@ def evaluate(ctx: Context, cfg: Config) -> list[TriggerHit]:
             hits.append(TriggerHit(
                 TriggerType.REPEATED_VIEWS_NO_REPLY, ctx.account.id, f"views:{doc.id}",
                 f"'{doc.title}' viewed {len(views)}x by external contacts since it was shared "
-                f"{shared:%Y-%m-%d}; no inbound reply logged.",
+                f"{cfg.day(doc.shared_at)}; no inbound reply logged.",
                 [doc.id] + [e.id for e in views], doc.deal_id))
 
     # 2) our last outbound on an external thread is unanswered for >= STALE_DAYS
@@ -60,6 +60,7 @@ def evaluate(ctx: Context, cfg: Config) -> list[TriggerHit]:
         if it.status == "open" and days_over > cfg.OVERDUE_DAYS_THRESHOLD:
             hits.append(TriggerHit(
                 TriggerType.OVERDUE_ACTION_ITEM, ctx.account.id, f"overdue:{it.id}",
-                f"Action item '{it.description}' was due {it.due} ({days_over} days overdue).",
+                f"Action item '{it.description}' was due {cfg.day(it.due)} "
+                f"({days_over} day{'s' if days_over != 1 else ''} overdue).",
                 [it.id], it.deal_id))
     return hits

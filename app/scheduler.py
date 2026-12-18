@@ -34,10 +34,7 @@ ADVANCE, DAY_OF = "advance", "day_of"
 
 
 def local_tz(cfg: Config) -> tzinfo:
-    if cfg.TIMEZONE.upper() == "UTC":
-        return timezone.utc  # no tz database needed (matters on Windows)
-    from zoneinfo import ZoneInfo
-    return ZoneInfo(cfg.TIMEZONE)
+    return cfg.tz()
 
 
 class ScheduleState:

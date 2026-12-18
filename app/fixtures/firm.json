@@ -56,7 +56,7 @@
       "name": "Northwind Endowment",
       "type": "client",
       "summary": "University endowment; multi-asset client since 2021, mandate renewal under negotiation.",
-      "owner": "demo.user@examplefirm.test",
+      "owner": "second.user@examplefirm.test",
       "contacts": [
         {
           "id": "ct_004",
@@ -118,7 +118,7 @@
       "account_id": "acc_003",
       "deal_id": "deal_103",
       "description": "Circulate revised fee schedule to Northwind",
-      "owner": "demo.user@examplefirm.test",
+      "owner": "second.user@examplefirm.test",
       "due": "2026-12-03",
       "status": "open"
     },

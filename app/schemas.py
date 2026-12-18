@@ -33,6 +33,7 @@ class Account:
     notes: tuple[str, ...] = ()
     next_meeting: str | None = None  # ISO
     meeting_agenda: str | None = None
+    coverage: tuple[str, ...] = ()  # other users (besides the owner) allowed to see this account
 
 
 @dataclass(frozen=True)
@@ -213,6 +214,7 @@ class Draft:
     updated_at: str = ""
     reviewer: str | None = None
     edited: bool = False
+    version: int = 1  # incremented on every saved change; history lives in draft_versions
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 
 
@@ -31,6 +31,13 @@ class Config:
     RECENT_THREAD_DAYS: int = 45  # window for "recent threads" in briefs
     MARKET_NOTE_DAYS: int = 90  # older company/market notes are left out and flagged as a gap
 
+    # --- Phase 2.5: dashboard, recommendations, assistant ---
+    RELATIONSHIP_STALE_DAYS: int = 14  # no inbound client contact for this long => stale relationship
+    SNOOZE_CHOICES_HOURS: tuple[int, ...] = (24, 72, 168)  # offered when snoozing a recommendation
+    SNAPSHOT_TTL_SECONDS: int = 300  # how long the UI read model is reused before sources are re-read
+    ASSISTANT_PROVIDER: str = "mock"  # "mock" (deterministic, no model calls) | "claude"
+    ASSISTANT_HISTORY_LIMIT: int = 200  # messages kept per user
+
     # --- Scheduled pre-meeting runs ---
     BRIEF_LEAD_HOURS: int = 72  # brief an account once its meeting is this close
     DAY_OF_REFRESH: bool = True  # run again on the meeting's calendar day
@@ -54,9 +61,21 @@ class Config:
     MASK_RULES: tuple[MaskRule, ...] = DEFAULT_MASK_RULES
     MASK_BEFORE_MODEL_CALL: bool = True
 
-    # --- Model (only used with --llm) ---
-    MODEL: str = "claude-sonnet-5-5"
-    MAX_TOKENS: int = 2000
+    # --- Model calls (off by default: only `--llm` briefs and the "claude" assistant provider use them) ---
+    MODEL: str = "claude-opus-5-5"  # brief synthesis and email drafting with --llm
+    ASSISTANT_MODEL: str = "claude-opus-5-5"  # draft rewrites and grounded answers
+    ASSISTANT_ROUTER_MODEL: str = "claude-opus-5-5"  # intent routing when the rules cannot place a message
+    MODEL_EFFORT: str = "medium"  # low | medium | high | xhigh | max
+    ASSISTANT_ROUTER_EFFORT: str = "low"  # routing is a classification step
+    MAX_TOKENS: int = 16000  # output cap per call; includes the model's own reasoning
+    MODEL_TIMEOUT_SECONDS: float = 120.0
+    MODEL_REFUSAL_FALLBACKS: bool = True  # let the API re-run a declined request on its default fallback model
+
+    # --- Web tier ---
+    COOKIE_SECURE: bool = False  # set True when served over HTTPS (always, outside local use)
+    SESSION_WARN_SECONDS: int = 120  # the UI warns this long before the session ends
+    ASSISTANT_MAX_MESSAGE_CHARS: int = 2000
+    ASSISTANT_MODEL_CALLS_PER_HOUR: int = 60  # per user; deterministic answers are never limited
 
     # --- Paths ---
     DATA_DIR: Path = Path("data")
@@ -94,6 +113,21 @@ class Config:
 
     def now(self) -> datetime:
         return self.AS_OF or datetime.now(timezone.utc)
+
+    def tz(self) -> tzinfo:
+        if self.TIMEZONE.upper() == "UTC":
+            return timezone.utc  # no tz database needed (matters on Windows)
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(self.TIMEZONE)
+
+    def day(self, iso: str | None) -> str:
+        """A date for prose a person reads: '25 Nov 2026'. A timestamp is shown as its day in TIMEZONE."""
+        if not iso:
+            return "an unknown date"
+        d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        if d.tzinfo is not None:
+            d = d.astimezone(self.tz())
+        return f"{d.day} {d:%b %Y}"
 
     def compiled_mask_rules(self) -> list[tuple[MaskRule, re.Pattern[str]]]:
         return [(r, re.compile(r.pattern)) for r in self.MASK_RULES]

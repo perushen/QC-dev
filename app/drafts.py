@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -23,6 +24,10 @@ class InvalidTransition(RuntimeError):
     pass
 
 
+class StaleDraft(InvalidTransition):
+    """The draft changed (or differs from what the reviewer is looking at) since it was loaded."""
+
+
 class ApprovalRequired(PermissionError):
     pass
 
@@ -35,7 +40,11 @@ class DraftStore:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, trigger_key TEXT UNIQUE, "
             "status TEXT NOT NULL, data TEXT NOT NULL)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS draft_versions (draft_id TEXT, version INTEGER, subject TEXT, body TEXT, "
+            "author TEXT, source TEXT, created_at TEXT, PRIMARY KEY (draft_id, version))")
         self._db.commit()
+        self._lock = threading.RLock()
 
     # --- reads ---
     def _row(self, r) -> Draft:
@@ -58,6 +67,17 @@ class DraftStore:
     def exists_key(self, trigger_key: str) -> bool:
         return self._db.execute("SELECT 1 FROM drafts WHERE trigger_key=?", (trigger_key,)).fetchone() is not None
 
+    def versions(self, draft_id: str) -> list[dict]:
+        """Saved versions, oldest first. source: generated | manual | assistant:<tone> | restore:v<N>."""
+        rows = self._db.execute("SELECT version, subject, body, author, source, created_at FROM draft_versions "
+                                "WHERE draft_id=? ORDER BY version", (draft_id,)).fetchall()
+        keys = ("version", "subject", "body", "author", "source", "created_at")
+        return [dict(zip(keys, r)) for r in rows]
+
+    def _add_version(self, d: Draft, author: str, source: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO draft_versions VALUES (?,?,?,?,?,?,?)",
+                         (d.id, d.version, d.subject, d.body, author, source, d.updated_at))
+
     # --- writes (always PENDING_REVIEW on create) ---
     def _save(self, d: Draft) -> None:
         self._db.execute("UPDATE drafts SET status=?, data=? WHERE id=?",
@@ -71,44 +91,84 @@ class DraftStore:
             return None
         now = self.cfg.now().isoformat()
         d = replace(d, id=d.id or f"drf_{uuid.uuid4().hex[:8]}", status=DraftStatus.PENDING_REVIEW,
-                    created_at=now, updated_at=now)
-        self._db.execute("INSERT INTO drafts (id, trigger_key, status, data) VALUES (?,?,?,?)",
-                         (d.id, d.trigger_key, d.status.value, json.dumps(d.to_dict())))
-        self._db.commit()
+                    created_at=now, updated_at=now, version=1)
+        with self._lock:
+            self._db.execute("INSERT INTO drafts (id, trigger_key, status, data) VALUES (?,?,?,?)",
+                             (d.id, d.trigger_key, d.status.value, json.dumps(d.to_dict())))
+            self._add_version(d, "system", "generated")
+            self._db.commit()
         self.audit.record("draft_created", run_id, draft_id=d.id, kind=d.kind.value, account_id=d.account_id,
                           trigger_key=d.trigger_key, citations=d.citations, subject=d.subject, to=d.to)
         return d
 
-    def edit(self, draft_id: str, reviewer: str, subject: str | None = None, body: str | None = None) -> Draft:
-        d = self.get(draft_id)
-        if d.status is not DraftStatus.PENDING_REVIEW:
-            raise InvalidTransition(f"{draft_id} is {d.status.value}; only PENDING_REVIEW drafts can be edited")
-        d = replace(d, subject=subject if subject is not None else d.subject,
-                    body=body if body is not None else d.body, edited=True,
-                    updated_at=self.cfg.now().isoformat())
-        self._save(d)
-        self.audit.record("draft_edited", None, draft_id=draft_id, reviewer=reviewer)
+    def edit(self, draft_id: str, reviewer: str, subject: str | None = None, body: str | None = None,
+             base_version: int | None = None, source: str = "manual") -> Draft:
+        """Save a change as a new version. `base_version` (if given) must be the current version."""
+        with self._lock:
+            d = self.get(draft_id)
+            if d.status is not DraftStatus.PENDING_REVIEW:
+                raise InvalidTransition(f"{draft_id} is {d.status.value}; only PENDING_REVIEW drafts can be edited")
+            if base_version is not None and base_version != d.version:
+                raise StaleDraft(f"{draft_id} is now at version {d.version}; reload before saving (you had v{base_version})")
+            new_subject = subject if subject is not None else d.subject
+            new_body = body if body is not None else d.body
+            if (new_subject, new_body) == (d.subject, d.body):
+                return d  # nothing changed: no new version
+            d = replace(d, subject=new_subject, body=new_body, edited=True, version=d.version + 1,
+                        updated_at=self.cfg.now().isoformat())
+            self._add_version(d, reviewer, source)
+            self._save(d)
+        self.audit.record("draft_edited", None, draft_id=draft_id, reviewer=reviewer, version=d.version, source=source)
         return d
 
-    def _transition(self, draft_id: str, to: DraftStatus, reviewer: str, note: str = "") -> Draft:
-        d = self.get(draft_id)
-        if to not in ALLOWED.get(d.status, set()):
-            raise InvalidTransition(f"{draft_id}: {d.status.value} -> {to.value} is not allowed")
-        d = replace(d, status=to, reviewer=reviewer, updated_at=self.cfg.now().isoformat())
-        self._save(d)
-        self.audit.record("draft_transition", None, draft_id=draft_id, to=to.value, reviewer=reviewer, note=note)
+    def restore(self, draft_id: str, reviewer: str, version: int) -> Draft:
+        """Bring back an earlier version's text as a new version (history is never rewritten)."""
+        old = next((v for v in self.versions(draft_id) if v["version"] == version), None)
+        if old is None:
+            raise KeyError(f"{draft_id} v{version}")
+        return self.edit(draft_id, reviewer, old["subject"], old["body"], source=f"restore:v{version}")
+
+    def _transition(self, draft_id: str, to: DraftStatus, reviewer: str, note: str = "",
+                    expected_version: int | None = None) -> Draft:
+        with self._lock:
+            d = self.get(draft_id)
+            if to not in ALLOWED.get(d.status, set()):
+                raise InvalidTransition(f"{draft_id}: {d.status.value} -> {to.value} is not allowed")
+            if expected_version is not None and expected_version != d.version:
+                raise StaleDraft(f"{draft_id} changed since you opened it (now v{d.version}); reload and review again")
+            d = replace(d, status=to, reviewer=reviewer, updated_at=self.cfg.now().isoformat())
+            self._save(d)
+        self.audit.record("draft_transition", None, draft_id=draft_id, to=to.value, reviewer=reviewer, note=note,
+                          version=d.version)
         return d
 
-    def approve(self, draft_id: str, reviewer: str) -> Draft:
-        return self._transition(draft_id, DraftStatus.APPROVED, reviewer)
+    def approve(self, draft_id: str, reviewer: str, expected_version: int | None = None,
+                expected_subject: str | None = None, expected_body: str | None = None) -> Draft:
+        """Approve. Callers showing the draft to a person pass what that person saw: the version and the
+        exact text. If either differs from what is saved (e.g. unsaved edits), approval is refused."""
+        d = self.get(draft_id)
+        if (expected_subject is not None and expected_subject != d.subject) or \
+                (expected_body is not None and expected_body != d.body):
+            self.audit.record("approve_blocked_unsaved", None, draft_id=draft_id, reviewer=reviewer)
+            raise StaleDraft(f"{draft_id}: the text on screen differs from the saved draft; save your changes first")
+        return self._transition(draft_id, DraftStatus.APPROVED, reviewer, expected_version=expected_version)
 
-    def reject(self, draft_id: str, reviewer: str, note: str = "") -> Draft:
-        return self._transition(draft_id, DraftStatus.REJECTED, reviewer, note)
+    def reject(self, draft_id: str, reviewer: str, note: str = "", expected_version: int | None = None) -> Draft:
+        return self._transition(draft_id, DraftStatus.REJECTED, reviewer, note, expected_version)
+
+
+def released_ids(cfg: Config) -> set[str]:
+    """Ids of the drafts already written to the local outbox."""
+    if not cfg.outbox_path.exists():
+        return set()
+    with open(cfg.outbox_path, encoding="utf-8") as f:
+        return {json.loads(line)["draft_id"] for line in f if line.strip()}
 
 
 class ApprovalGate:
     """The only path from a draft to anything external. Re-reads status from the store, so a caller
-    cannot pass a forged in-memory Draft. Output is a local file, not a network call."""
+    cannot pass a forged in-memory Draft. Output is a local file, not a network call. A draft is
+    released at most once, so a repeated click or command cannot queue the same message twice."""
 
     def __init__(self, cfg: Config, store: DraftStore, audit: AuditLog) -> None:
         self.cfg, self.store, self.audit = cfg, store, audit
@@ -118,6 +178,9 @@ class ApprovalGate:
         if d.status is not DraftStatus.APPROVED:
             self.audit.record("release_blocked", None, draft_id=draft_id, status=d.status.value)
             raise ApprovalRequired(f"{draft_id} is {d.status.value}; explicit APPROVED state required")
+        if draft_id in released_ids(self.cfg):
+            self.audit.record("release_blocked", None, draft_id=draft_id, status=d.status.value, reason="already_released")
+            raise InvalidTransition(f"{draft_id} has already been released to the outbox")
         self.cfg.outbox_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.cfg.outbox_path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"draft_id": d.id, "kind": d.kind.value, "to": d.to, "subject": d.subject,

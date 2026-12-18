@@ -1,0 +1,207 @@
+/* Design tokens. Every colour, size and shadow used anywhere else is named here, once per theme.
+ *
+ * Theme selection: the device setting decides unless the user chose a theme (data-theme on <html>,
+ * set by public/theme.js before first paint and by the session store afterwards). The two dark
+ * blocks below must stay identical; tests/tokens.test.ts fails if they drift.
+ *
+ * Text colours are checked for WCAG AA (4.5:1) on the surfaces they sit on. The three chart series
+ * colours were run through the palette validator against each theme's card surface (see
+ * docs/adr/0008-charts-and-colour.md). */
+
+:root {
+  color-scheme: light;
+
+  /* surfaces and lines */
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --border: #e2e5ea;
+  --border-strong: #b9c0ca;
+  --field-border: #8b94a1;
+
+  /* text */
+  --text: #16191d;
+  --text-2: #4d5562;
+  --text-3: #667080;
+
+  /* accent (actions, links, selection) */
+  --accent: #1b64be;
+  --accent-hover: #1757ac;
+  --accent-text: #1757ac;
+  --accent-soft: #e8f1fd;
+  --focus: #1b64be;
+
+  /* meaning: soft background, readable text and a border for each */
+  --info-soft: #e8f1fd;
+  --info-text: #0f4a96;
+  --info-border: #b6d5f8;
+  --success-soft: #e3f5e7;
+  --success-text: #0b6623;
+  --success-border: #a9dcb5;
+  --warning-soft: #fdf1d3;
+  --warning-text: #7a4d00;
+  --warning-border: #ecc977;
+  --danger: #c5292a;
+  --danger-soft: #fde8e8;
+  --danger-text: #a11b1c;
+  --danger-border: #f0aeae;
+
+  /* suggested edits */
+  --ins-bg: #dff3e4;
+  --ins-text: #0b5c20;
+  --del-bg: #fde4e4;
+  --del-text: #8f1d1e;
+
+  /* navigation rail (dark in both themes) */
+  --side-bg: #0e1726;
+  --side-border: transparent;
+  --side-text: #c7d0dd;
+  --side-muted: #8fa0b8;
+  --side-hover: rgba(255, 255, 255, 0.06);
+  --side-active: rgba(255, 255, 255, 0.11);
+  --side-accent: #6cb0ff;
+  --side-count: #2a3b55;
+  --brand-mark: #257de0;
+
+  /* charts: categorical series in fixed order, then marks that carry a status */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-muted: #8b94a1;
+  --viz-track: #cce3fd;
+  --viz-ref: #666666;
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-critical: #dc3c3d;
+
+  /* floating things */
+  --tip-bg: #16191d;
+  --tip-text: #ffffff;
+  --scrim: rgba(10, 14, 20, 0.5);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 4px 14px rgba(16, 24, 40, 0.08);
+  --shadow-pop: 0 10px 30px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.08);
+
+  /* shape and rhythm */
+  --radius: 8px;
+  --radius-lg: 12px;
+  --side-w: 236px;
+  --top-h: 56px;
+  --panel-w: 408px;
+  --control-h: 36px;
+  --pad-card: 20px;
+  --row-pad: 11px;
+  --gap: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-density="compact"] {
+  --control-h: 32px;
+  --pad-card: 14px;
+  --row-pad: 7px;
+  --gap: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #0d0f12;
+    --surface: #17191d;
+    --surface-2: #1d2025;
+    --surface-3: #262a31;
+    --border: #2b2f36;
+    --border-strong: #454b55;
+    --field-border: #6b7480;
+    --text: #eceef1;
+    --text-2: #b3bac5;
+    --text-3: #8f98a5;
+    --accent: #1b64be;
+    --accent-hover: #2470cf;
+    --accent-text: #7db8ff;
+    --accent-soft: #14273f;
+    --focus: #7db8ff;
+    --info-soft: #14273f;
+    --info-text: #9cc7ff;
+    --info-border: #244469;
+    --success-soft: #12301b;
+    --success-text: #7ee29a;
+    --success-border: #1f5230;
+    --warning-soft: #3a2c0a;
+    --warning-text: #f5c95c;
+    --warning-border: #6b5113;
+    --danger: #c5292a;
+    --danger-soft: #3d1718;
+    --danger-text: #ff9d9d;
+    --danger-border: #7a2a2b;
+    --ins-bg: #143820;
+    --ins-text: #8fe6a7;
+    --del-bg: #45191a;
+    --del-text: #ffa8a8;
+    --side-bg: #0a0d12;
+    --side-border: #2b2f36;
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-muted: #6b7480;
+    --viz-track: #1c3556;
+    --viz-ref: #9c9c9c;
+    --tip-bg: #eceef1;
+    --tip-text: #16191d;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+    --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0f12;
+  --surface: #17191d;
+  --surface-2: #1d2025;
+  --surface-3: #262a31;
+  --border: #2b2f36;
+  --border-strong: #454b55;
+  --field-border: #6b7480;
+  --text: #eceef1;
+  --text-2: #b3bac5;
+  --text-3: #8f98a5;
+  --accent: #1b64be;
+  --accent-hover: #2470cf;
+  --accent-text: #7db8ff;
+  --accent-soft: #14273f;
+  --focus: #7db8ff;
+  --info-soft: #14273f;
+  --info-text: #9cc7ff;
+  --info-border: #244469;
+  --success-soft: #12301b;
+  --success-text: #7ee29a;
+  --success-border: #1f5230;
+  --warning-soft: #3a2c0a;
+  --warning-text: #f5c95c;
+  --warning-border: #6b5113;
+  --danger: #c5292a;
+  --danger-soft: #3d1718;
+  --danger-text: #ff9d9d;
+  --danger-border: #7a2a2b;
+  --ins-bg: #143820;
+  --ins-text: #8fe6a7;
+  --del-bg: #45191a;
+  --del-text: #ffa8a8;
+  --side-bg: #0a0d12;
+  --side-border: #2b2f36;
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-muted: #6b7480;
+  --viz-track: #1c3556;
+  --viz-ref: #9c9c9c;
+  --tip-bg: #eceef1;
+  --tip-text: #16191d;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+}

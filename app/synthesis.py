@@ -39,7 +39,7 @@ def _snip(t: str, n: int = SNIP) -> str:
 
 def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) -> Brief:
     a, now = ctx.account, cfg.now()
-    m = masker.mask_text
+    m, day = masker.mask_text, cfg.day
     b = Brief(a.id, a.name, now.isoformat(), run_id)
 
     # --- summary ---
@@ -51,10 +51,10 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
     # --- past proposals / decisions ---
     for d in ctx.deals:
         if d.last_decision:
-            b.past_decisions.append(Claim(f"{d.decision_date}: {m(d.last_decision)}", [d.id]))
+            b.past_decisions.append(Claim(f"{day(d.decision_date)}: {m(d.last_decision)}", [d.id]))
     for doc in ctx.documents:
         if doc.kind in EXTERNAL_DOC_KINDS | {"memo"}:
-            when = f"shared {doc.shared_at[:10]}" if doc.shared_at else f"modified {doc.modified}"
+            when = f"shared {day(doc.shared_at)}" if doc.shared_at else f"modified {day(doc.modified)}"
             b.past_decisions.append(Claim(f"{doc.kind.replace('_', ' ').title()} '{doc.title}' ({when}): {m(doc.excerpt)}", [doc.id]))
 
     # --- recent threads ---
@@ -63,7 +63,7 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
         last = max(t.messages, key=lambda x: x.sent)
         if parse_dt(last.sent).timestamp() >= cutoff:
             b.recent_threads.append(Claim(
-                f"{t.channel} '{t.subject}' — last {last.direction} message {last.sent[:10]}: {m(_snip(last.body))}",
+                f"{t.channel} '{t.subject}' — last {last.direction} message {day(last.sent)}: {m(_snip(last.body))}",
                 [t.id, last.id]))
 
     # --- market & company notes (external sources; recent only) ---
@@ -71,7 +71,7 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
     notes = sorted(ctx.market_notes, key=lambda n: n.published, reverse=True)
     recent_notes = [n for n in notes if n.published[:10] >= note_cutoff]
     for n in recent_notes:
-        b.market_context.append(Claim(f"{n.published[:10]} · {m(n.source)}: {m(n.title)} — {m(_snip(n.excerpt, 220))}", [n.id]))
+        b.market_context.append(Claim(f"{day(n.published)} · {m(n.source)}: {m(n.title)} — {m(_snip(n.excerpt, 220))}", [n.id]))
 
     # --- open questions: unanswered inbound + open action items ---
     for t in ctx.threads:
@@ -82,11 +82,11 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
     for it in ctx.items:
         if it.status == "open":
             flag = " (OVERDUE)" if datetime_due_passed(it.due, now) else ""
-            b.open_questions.append(Claim(f"Open action: {it.description}, due {it.due}{flag}.", [it.id]))
+            b.open_questions.append(Claim(f"Open action: {it.description}, due {day(it.due)}{flag}.", [it.id]))
 
     # --- talking points ---
     if a.meeting_agenda:
-        b.talking_points.append(Claim(f"Agenda for {a.next_meeting[:10] if a.next_meeting else 'next meeting'}: {m(a.meeting_agenda)}", [a.id]))
+        b.talking_points.append(Claim(f"Agenda for {day(a.next_meeting) if a.next_meeting else 'next meeting'}: {m(a.meeting_agenda)}", [a.id]))
     for doc in ctx.documents:
         if doc.kind in EXTERNAL_DOC_KINDS and doc.shared_at:
             ev = [e for e in ctx.events if e.document_id == doc.id and e.external]
@@ -105,7 +105,7 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
 
     if recent_notes:
         n = recent_notes[0]
-        b.talking_points.append(Claim(f"Recent development worth raising: {m(n.title)} ({m(n.source)}, {n.published[:10]}).", [n.id]))
+        b.talking_points.append(Claim(f"Recent development worth raising: {m(n.title)} ({m(n.source)}, {day(n.published)}).", [n.id]))
 
     # --- open gaps (explicit, uncited) ---
     if not a.next_meeting:
@@ -121,7 +121,7 @@ def build_deterministic(ctx: Context, cfg: Config, masker: Masker, run_id: str) 
         b.open_gaps.append("No external company/market notes found for this account.")
     elif not recent_notes:
         b.open_gaps.append(f"No company/market notes in the last {cfg.MARKET_NOTE_DAYS} days "
-                           f"(most recent is dated {notes[0].published[:10]}).")
+                           f"(most recent is dated {day(notes[0].published)}).")
     if not any(x.direction == "inbound" for t in ctx.threads for x in t.messages):
         b.open_gaps.append("No inbound client communication found in connected sources.")
     if not ctx.documents:
