@@ -459,12 +459,17 @@
   margin: 0;
   color: var(--text-2);
   font-size: 0.78125rem;
+  white-space: nowrap; /* the label stays on one line; a long title is cut with an ellipsis */
+}
+
+.assistant__about svg {
+  flex: none;
 }
 
 .assistant__about strong {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .assistant__note {
@@ -778,6 +783,11 @@ del {
   background: var(--del-bg);
   color: var(--del-text);
   text-decoration: line-through;
+}
+
+/* A replaced word and its replacement sit side by side: keep a sliver of air between them. */
+.diff del + ins {
+  margin-left: 3px;
 }
 
 .proposal__actions,

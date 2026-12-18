@@ -303,6 +303,10 @@ def create_app(svc: Services) -> FastAPI:
         with run_lock:
             res = svc.orch.run([account_id], requested_by=ws.user.username)
         audit.record("run_requested", res.run_id, user=ws.user.username, account_id=account_id)
+        # The run read the sources afresh. Drop the cached picture too, so the account page, the
+        # dashboard and the assistant show what the new brief was built from, not what came before.
+        svc.snapshots.invalidate()
+        ws = svc.workspace(ws.user)
         return {"run_id": res.run_id, "brief": ws.brief_dict(account_id), "hits": len(res.hits),
                 "new_drafts": [ws.draft_dict(d) for d in res.drafts]}
 

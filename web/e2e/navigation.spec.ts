@@ -125,6 +125,59 @@ test("letters typed into a box are text, never shortcuts", async ({ page }) => {
   await expect(message).toHaveValue("g d");
 });
 
+test("the keyboard works from the first instant the page exists", async ({ page }) => {
+  // Press "/" the moment the top bar is in the page, before the browser has even painted it. Nobody
+  // is that fast, but a shortcut that only starts working "a little later" is how a keystroke gets
+  // lost on a slow machine: the heading must already have focus and the shortcuts must already be
+  // listening when the page first shows.
+  await page.addInitScript(() => {
+    const seen = { pressed: false, focusBefore: "", focusAfter: "" };
+    (window as unknown as { __firstKey: typeof seen }).__firstKey = seen;
+    new MutationObserver((_, observer) => {
+      const box = document.querySelector('[role="combobox"]');
+      if (!box) return;
+      observer.disconnect();
+      const where = () => (document.activeElement === box ? "search" : (document.activeElement?.tagName ?? ""));
+      seen.focusBefore = where();
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      seen.pressed = true;
+      seen.focusAfter = where();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await open(page, "/");
+  const seen = await page.evaluate(() => (window as unknown as { __firstKey: unknown }).__firstKey);
+  expect(seen).toEqual({ pressed: true, focusBefore: "H1", focusAfter: "search" });
+  await expect(page.getByRole("combobox", { name: "Search accounts, contacts, documents and drafts" })).toBeFocused();
+});
+
+test("a page that finishes loading leaves the caret where the person put it", async ({ page }) => {
+  await open(page, "/accounts");
+  // Hold the account's data back, as a slow connection would.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/accounts/${ACCOUNTS.meridian}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.locator("main").getByRole("link", { name: "Meridian Pension Fund" }).click();
+  await expect(heading(page, "Account")).toBeFocused(); // the stand-in heading, while the account loads
+
+  // They do not wait: "/" and a search, typed while the page is still loading.
+  const search = page.getByRole("combobox", { name: "Search accounts, contacts, documents and drafts" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("bao");
+  await expect(search).toHaveValue("bao");
+
+  release();
+  await expect(heading(page, "Meridian Pension Fund")).toBeVisible();
+  // The account arrived with its own heading. The caret stays in the box, and what is typed next
+  // is still text: the "a" below would open the assistant if focus had moved to the page.
+  await expect(search).toBeFocused();
+  await page.keyboard.type("bab");
+  await expect(search).toHaveValue("baobab");
+  await expect(page.getByRole("button", { name: "Assistant", exact: true })).toHaveAttribute("aria-pressed", "false");
+});
+
 test("search finds accounts, documents, tasks and drafts, and works from the keyboard", async ({ page }) => {
   await open(page, "/");
   const search = page.getByRole("combobox", { name: "Search accounts, contacts, documents and drafts" });

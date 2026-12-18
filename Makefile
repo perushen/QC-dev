@@ -25,8 +25,8 @@ ui-dev:          ## interface dev server with hot reload (proxies /api to :8765)
 ui-test:         ## interface unit tests
 	cd web && npm test
 
-e2e:             ## browser tests against a throwaway server and data directory
-	cd web && npm run e2e
+e2e:             ## rebuild the interface, then browser tests against a throwaway server and data directory
+	cd web && npm run build && npm run e2e
 
 check: test ui-test e2e
 

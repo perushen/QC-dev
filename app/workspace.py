@@ -44,7 +44,10 @@ class SnapshotCache:
         self._lock = threading.Lock()
 
     def invalidate(self) -> None:
-        self._snap = None
+        """Forget the cached picture, so the next reader re-reads the sources. Waits for a read that
+        is in progress: one that started before this call must not be kept as if it were newer."""
+        with self._lock:
+            self._snap = None
 
     def get(self) -> Snapshot:
         with self._lock:

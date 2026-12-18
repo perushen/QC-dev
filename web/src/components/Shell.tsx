@@ -1,10 +1,12 @@
 // The application frame: navigation, top bar, global search, the assistant panel, and the pieces
 // that protect the user's work (session warnings, re-authentication, unsaved-changes prompts).
 import {
-  useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject,
+  useEffect, useId, useLayoutEffect, useRef, useState,
+  type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject,
 } from "react";
 import { NavLink, Outlet, ScrollRestoration, useBlocker, useLocation, useNavigate } from "react-router";
 import { ApiError, messageOf } from "../api";
+import { isEditable } from "../lib/focus";
 import { cx, fmtDate, humanize, initials } from "../lib/format";
 import { NARROW, OVERLAY, useMedia } from "../lib/media";
 import { useQuery } from "../lib/query";
@@ -369,8 +371,9 @@ export function Shell() {
 
   const { setOpen: setAssistantOpen, open: assistantOpen } = assistant;
   const shortcuts = me.prefs.shortcuts;
-  useEffect(() => {
-    let gAt = 0;
+  // Before the first paint, not after it: once the top bar can be seen, "/" and Ctrl+K work.
+  useLayoutEffect(() => {
+    let gAt = -Infinity; // when "g" was last pressed: the next key within 1.2 s picks the section
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -378,13 +381,11 @@ export function Shell() {
         searchRef.current?.focus();
         return;
       }
-      const el = e.target as HTMLElement | null;
-      const typing = !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-      if (!shortcuts || typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!shortcuts || isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector("dialog[open]")) return; // never act behind a modal
       const key = e.key;
       if (Date.now() - gAt < 1200) {
-        gAt = 0;
+        gAt = -Infinity;
         const item = NAV.find((n) => n.key === key);
         if (item) {
           e.preventDefault();

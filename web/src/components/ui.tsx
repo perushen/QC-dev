@@ -6,6 +6,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api";
+import { isEditable } from "../lib/focus";
 import { cx } from "../lib/format";
 import type { QueryState } from "../lib/query";
 import { Icon, type IconName } from "./Icon";
@@ -91,8 +92,11 @@ export function Card({ title, action, children, className, flush, id }: {
   );
 }
 
-/** The page's h1. Receives focus when the page appears so keyboard and screen-reader users land on
- * the new content after a navigation, and the browser tab shows where they are. */
+/** The page's h1. Takes focus when the page appears, so keyboard and screen-reader users land on
+ * the new content after a navigation, and the browser tab shows where they are. Focus moves before
+ * the page is painted: a key pressed the moment it shows must not land on what was there before.
+ * It never moves out of a field: when a page finishes loading while someone is typing in the search
+ * box or to the assistant, the caret stays put and the rest of the sentence stays text. */
 export function PageHeader({ title, docTitle, subtitle, actions, back }: {
   title: string; docTitle?: string; subtitle?: ReactNode; actions?: ReactNode; back?: { to: string; label: string };
 }) {
@@ -101,7 +105,8 @@ export function PageHeader({ title, docTitle, subtitle, actions, back }: {
   useEffect(() => {
     document.title = `${tabTitle} · Relationship Copilot`;
   }, [tabTitle]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (isEditable(document.activeElement)) return;
     ref.current?.focus({ preventScroll: true });
   }, []);
   return (

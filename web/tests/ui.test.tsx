@@ -299,4 +299,31 @@ describe("PageHeader", () => {
     expect(focused()).toBe(heading);
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("href")).toBe("/");
   });
+
+  it.each(["input", "textarea", "select"] as const)("leaves the caret in a %s someone is using when the page arrives", (tag) => {
+    // A page that finishes loading while the person is typing in the search box, or to the
+    // assistant, must not send the rest of their sentence to the page as shortcuts.
+    const field = document.body.appendChild(document.createElement(tag));
+    try {
+      field.focus();
+      render(<MemoryRouter><PageHeader title="Meridian Pension Fund" /></MemoryRouter>);
+      expect(document.title).toBe("Meridian Pension Fund · Relationship Copilot");
+      expect(focused()).toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it("takes focus from a link or a button, which is how a person got to the new page", () => {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/accounts";
+    try {
+      link.focus();
+      expect(focused()).toBe(link);
+      render(<MemoryRouter><PageHeader title="Accounts" /></MemoryRouter>);
+      expect(focused()).toBe(screen.getByRole("heading", { level: 1, name: "Accounts" }));
+    } finally {
+      link.remove();
+    }
+  });
 });

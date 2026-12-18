@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 from fastapi.routing import APIRoute
 
+from app.schemas import Message
 from app.userstate import UserState
 
 from .conftest import DEMO, LEAD, PW, SECOND, Api, make_web
@@ -325,6 +326,33 @@ def test_a_brief_can_be_generated_on_request(cfg):
     # part-way would still be attributable.
     started = web.events("run_started")
     assert started and all(e["user"] == DEMO and e["accounts"] == ["acc_001"] for e in started)
+
+
+def test_regenerating_a_brief_refreshes_every_view_of_the_account(web):
+    """The run reads the sources afresh, so no page may go on showing the picture from before it."""
+    def cited(view):
+        return {c["id"] for e in view["timeline"] for c in e["citations"]}
+
+    api = web.login()
+    before = api.get("/api/accounts/acc_001").json()
+    assert "msg_3013" not in cited(before) and before["days_since_inbound"] == 18
+    # The client replies. Pages are built from a cached read of the sources, so nothing moves yet.
+    comms = web.orch.comms
+    n = next(i for i, t in enumerate(comms._threads) if t.id == "thr_301")
+    reply = Message("msg_3013", "thr_301", "sarah.okafor@meridianpension.test", "inbound",
+                    "2026-11-29T07:30:00Z", "Thank you. Our IC meets on Thursday.")
+    comms._threads[n] = replace(comms._threads[n], messages=comms._threads[n].messages + (reply,))
+    assert api.get("/api/accounts/acc_001").json() == before
+
+    out = api.post("/api/accounts/acc_001/run").json()
+    assert "msg_3013" in {s["id"] for s in out["brief"]["sources"]}  # the new brief was built from it
+    after = api.get("/api/accounts/acc_001").json()
+    assert "msg_3013" in cited(after) and after["days_since_inbound"] == 1
+    # Everything else that is built from the same read moves with it: the assistant included.
+    assert "msg_3013" in json.dumps(api.ask("Show me the timeline for Meridian"))
+    assert api.get("/api/artifacts/msg_3013").status_code == 200
+    # Someone who does not cover the account still cannot see any of it.
+    assert web.login(SECOND).get("/api/artifacts/msg_3013").status_code == 404
 
 
 def test_tasks_analytics_search_and_settings(web):
