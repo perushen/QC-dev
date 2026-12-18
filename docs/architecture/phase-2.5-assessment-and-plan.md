@@ -1,7 +1,10 @@
 # Phase 2.5 — Intelligent User Interface: architecture assessment and plan
 
-Status: written before implementation. Decisions that changed during the build are recorded in
-`docs/adr/`; remaining gaps are in `docs/limitations.md`.
+Status: **implemented** (18 Dec 2026). Sections 1 to 5 are the assessment and plan as written
+before the build and are kept as they were, apart from this note. Section 6 records what was
+built and what changed along the way. Decisions are in [`../adr/`](../adr/README.md), remaining
+gaps in [`../limitations.md`](../limitations.md), and the latest test run in
+[`../test-results.md`](../test-results.md).
 
 ## 1. What exists today (inspected at commit 537b96d)
 
@@ -116,3 +119,55 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 (backend complete and tested) → 7 → 8
   local outbox only. Nothing sends email or mutates the CRM.
 - Every retrieval, redaction, draft change and now every user data access is audited.
 - `make demo` and the CLI keep working without FastAPI or Node installed.
+
+## 6. Outcome
+
+### The brief, point by point
+| # | Asked for | Delivered in | Checked by |
+|---|---|---|---|
+| 1 | Polished sign-in and review interface | `web/src/pages/Login.tsx`, `web/src/components/Shell.tsx`, `web/src/styles/` | `web/e2e/auth.spec.ts`; screenshots 01, 03, 34, 40 |
+| 2 | Responsive shell with Home, Accounts, Briefs, Drafts, Tasks, Assistant, Analytics, Settings | `Shell.tsx`, `web/src/pages/` | `web/e2e/navigation.spec.ts`, `responsive.spec.ts`, `pages.spec.ts` |
+| 3 | Personal dashboard: priorities, meetings, overdue actions, pending drafts, stale relationships, next actions | `app/insights.py`, `web/src/pages/Home.tsx` | `tests/test_api.py`, `web/e2e/dashboard.spec.ts` |
+| 4 | Context-aware assistant on the existing services | `app/assistant/`, through `app/workspace.py` | `tests/test_assistant.py`, `web/e2e/assistant.spec.ts` |
+| 5 | Structured responses: account cards, citations, timelines, priority lists, draft editors, confirmations | Typed blocks from `app/assistant/service.py`, drawn by `web/src/components/Assistant.tsx` | `web/tests/Assistant.test.tsx`, `assistant.spec.ts` |
+| 6 | Rewrites, tone changes, summaries, "why is this recommended"; changes shown before they apply | `app/assistant/rewrite.py`, proposals in `app/userstate.py` | [ADR 0005](../adr/0005-propose-then-apply-and-approve-what-you-see.md); `assistant.spec.ts` |
+| 7 | Recommendations with explanation, evidence, urgency, dismiss and snooze | `app/recommendations.py`, `app/userstate.py` | `tests/test_api.py`, `web/tests/Recommendation.test.tsx`, `dashboard.spec.ts` |
+| 8 | Per-person data access, authorised on the server, in the interface and the assistant | `app/access.py`, `app/workspace.py`, the route guard in `app/web/api.py` | [ADR 0003](../adr/0003-user-scoped-workspace.md); `tests/test_api.py`, `tests/test_assistant.py`, `web/e2e/isolation.spec.ts` |
+| 9 | Deterministic mock mode, a provider seam for Claude, few model calls | `app/assistant/providers.py`, `app/assistant/intents.py` | [ADR 0004](../adr/0004-assistant-deterministic-first.md); `tests/test_assistant.py` |
+| 10 | No approval of unsaved changes; version history; saved, saving and unsaved states | `app/drafts.py`, `web/src/lib/draftState.ts`, `web/src/components/DraftEditor.tsx` | `tests/test_api.py`, `tests/test_concurrency.py`, `web/tests/DraftEditor.test.tsx`, `web/e2e/drafts.spec.ts` |
+| 11 | Keyboard navigation, responsive layouts, loading states, useful errors, session expiry | `web/src/components/ui.tsx`, `Shell.tsx`, `web/src/store/session.tsx` | [ADR 0011](../adr/0011-accessibility-and-responsive-shell.md), [ADR 0010](../adr/0010-authentication-and-sessions.md); `navigation.spec.ts`, `session.spec.ts` |
+| 12 | API, UI and integration tests; verified in a browser, with screenshots | `tests/`, `web/tests/`, `web/e2e/`, `docs/screenshots/` | [`../test-results.md`](../test-results.md) |
+
+Standing rules: external communication stays draft-only
+([ADR 0006](../adr/0006-draft-only-and-release-once.md)); consequential actions need an explicit
+step by a person ([ADR 0005](../adr/0005-propose-then-apply-and-approve-what-you-see.md)); no key
+reaches the browser (`web/e2e/guardrails.spec.ts`). React, TypeScript and FastAPI are weighed
+against the existing Python application in [ADR 0001](../adr/0001-fastapi-web-tier.md) and
+[ADR 0002](../adr/0002-react-typescript-vite-frontend.md).
+
+### What changed from the plan above
+- **Versions.** React 19 (the plan said 18), `react-router` 7 (which absorbed
+  `react-router-dom`), Vite 8 and TypeScript 7, each pinned exactly to a release at least two
+  weeks old when chosen. Still three runtime dependencies.
+- **Routes.** 36 under `/api`: 3 public, 33 private, of which 17 change something. The plan
+  estimated about 35.
+- **Concurrency became its own workstream.** A threaded server and several programs sharing
+  `data/` meant that "one draft per trigger", "approve what was read", "release once" and "an
+  unbroken audit chain" had to be made true under races
+  ([ADR 0009](../adr/0009-concurrency-model.md)). Release is now at most once per draft.
+- **The Claude path was rewritten.** The Phase 1 `--llm` code forced a tool call, which current
+  models reject. It now uses structured outputs, checks for refusals, and enables refusal
+  fallbacks. The default model is `claude-opus-5-5`.
+- **Dates.** One style, `30 Nov 2026`, in every output including Phase 1 and 2 text
+  ([ADR 0012](../adr/0012-dates-and-time.md)).
+- **Sign-in was hardened** beyond the plan: guesses of the current password are limited like
+  sign-in attempts, a password change ends the person's other sessions, and a session that ends
+  mid-edit keeps the text ([ADR 0010](../adr/0010-authentication-and-sessions.md)).
+- **Charts** were built from HTML and CSS with a validated palette, and no chart library
+  ([ADR 0008](../adr/0008-charts-and-colour.md)).
+- **The old review page (`app/review_ui.py`) was removed.** The command line keeps every
+  operation it had.
+
+### Not done
+Everything in [`../limitations.md`](../limitations.md); in short, real connectors, single
+sign-on, a sender for released drafts, and a first run against the live model service.

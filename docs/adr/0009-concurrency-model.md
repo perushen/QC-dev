@@ -32,13 +32,14 @@ The lock makes the check and the change one step; the check is what detects that
 there first.
 
 ## How it stays true
-`tests/test_concurrency.py` (23 tests) races real threads, and for the audit log and the lock file
-real separate processes, against each guarantee: one draft per trigger from simultaneous runs; an
-approval never covers text the reviewer did not see; a draft is released once however many callers
-race; nothing reaches the outbox without an audit entry; a change that cannot be recorded is not
-made; two writers and two programs keep one unbroken chain; guesses sent together are each
-counted; password changes at the same moment do not undo each other; a file being replaced is
-always read whole; many people using the application at once never see a server error.
+`tests/test_concurrency.py` (24 tests) races real threads, and for the audit log three separate
+programs writing to one file, against each guarantee: one draft per trigger from simultaneous
+runs; an approval never covers text the reviewer did not see; a draft is released once however
+many callers race; nothing reaches the outbox without an audit entry; a change that cannot be
+recorded is not made; writers in one program and in separate programs keep one unbroken chain;
+guesses sent together are each counted; password changes at the same moment do not undo each
+other; a file being replaced is always read whole; many people using the application at once
+never see a server error.
 
 ## Consequences
 - **One server process.** Sessions and lockout counters are not shared between processes, so the

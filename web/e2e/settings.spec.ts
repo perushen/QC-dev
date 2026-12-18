@@ -155,9 +155,20 @@ test("single-key shortcuts can be switched off; Ctrl shortcuts keep working", as
 
 test("a preference that could not be saved snaps back and says so", async ({ page }) => {
   await openSettings(page);
-  await page.route("**/api/settings", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+  // The save is held and then dropped, as a lost connection would do it: the control shows the
+  // choice first and gives it up afterwards. (Dropping it at once would race the click, which
+  // checks that the radio it pressed is still the one selected.)
+  let drop!: () => void;
+  const held = new Promise<void>((resolve) => { drop = resolve; });
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await held;
+    await route.abort();
+  });
   const density = page.getByRole("group", { name: "Density" });
   await density.getByRole("radio", { name: "Compact" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable"); // chosen, not yet in effect
+  drop();
   await expect(toast(page, /^That preference was not saved\. Can't reach the server\./)).toBeVisible();
   await expect(density.getByRole("radio", { name: "Comfortable" })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable");
